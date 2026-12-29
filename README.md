@@ -25,7 +25,7 @@ ChargeNest 充电预约台是一个从 v1 单体小型应用出发的需求变�
 | `review-p18841` | 默认审查分支：v1 初始代码 + 题面 + verifier + 补丁 + 证据 |
 | `solution-ref` | 参考实现：唯一约束时段占用表 + 条件更新 + 幂等键记录 + 退款台账 |
 | `alt-ref` | 替代实现：SQLite `BEGIN IMMEDIATE` 事务串行化 + 区间查询判冲突，不使用占用表 |
-| `variant-ui-plain` | 合规 UI 变体：参考解后端 + 折扣不带负号、预约行不显示行内退款、改期弹窗不显示报价金额，用于证明 verifier 不误杀符合 TASK 的展示差异 |
+| `variant-ui-plain` | 合规 UI 变体：参考解后端 + 折扣不带负号、预约行不显示行内退款、改期弹窗不显示报价金额；补丁 `solutions/variants/variant-ui-plain.patch` |
 | `evade-1-peak-session` | 规避：整段预约只按开始时刻套高峰/平峰，跨档分段仍用一档 |
 | `evade-2-waitlist-blind` | 规避：转正盲取队首，不检查剩余预约是否仍会重叠 |
 | `evade-3-idem-hash` | 规避：同键重放不比较请求摘要，不同请求也返回旧预约 |

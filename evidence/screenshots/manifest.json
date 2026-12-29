@@ -1,0 +1,191 @@
+{
+  "fixed_now": "2027-01-05T00:00:00Z",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "generated_at": "2026-12-29T09:47:00.637Z",
+  "screenshot_count": 10,
+  "unique_sha256_count": 10,
+  "all_assertions_ok": true,
+  "screenshots": [
+    {
+      "file": "01-main-empty.png",
+      "caption": "主视图默认态：空库时的新建预约、报价试算、候补空态与中文界面",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "页面标题可见",
+        "会员选择器可见",
+        "三个主面板标题存在",
+        "候补空态可见",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "87a9839a1f0387a6a141bb6109a58be149eec654ad32cd08b76b124c8554e8f5"
+    },
+    {
+      "file": "02-quote-breakdown.png",
+      "caption": "报价明细展开态：林夏（会员）预约松风路 1 号快充 18:00 至 20:00，四段高峰与 10% 优惠",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "四段高峰标签",
+        "小计 ¥149.04",
+        "优惠 ¥14.90",
+        "应付 ¥134.14",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "d33fa313ad858c4839d57e5ae07470cc5c068fe9ee6dcce85867298039dc71db"
+    },
+    {
+      "file": "03-conflict-offer.png",
+      "caption": "冲突态：许知提交同一时段被占用，界面给出改约提示与加入候补入口",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "冲突提示可见",
+        "加入候补按钮可见",
+        "成功反馈后测试仍在同一页面",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "c9bf9a9f7a2d56e9164551527b974c67545d743396b0206d037b2eecc7771b36"
+    },
+    {
+      "file": "04-waitlist-positions.png",
+      "caption": "候补队列存在两条记录：许知第 1 位、顾宁第 2 位，均为候补中",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "许知候补记录",
+        "顾宁候补记录",
+        "第 1 位与第 2 位",
+        "两条候补中状态",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "3f745cf3e9da9894b33848a2bc055bfc703354a58b968bafee9c937b5d5b6e96"
+    },
+    {
+      "file": "05-waitlist-cancelled.png",
+      "caption": "候补取消结束态：顾宁记录变为已取消，只保留许知第 1 位",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "顾宁记录已取消",
+        "取消候补按钮消失",
+        "许知仍为第 1 位",
+        "取消候补 API 成功",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "a60d8a8d59b132c270257e220c9bcb822d29af14e52a35922b1aa2860f0a70e9"
+    },
+    {
+      "file": "06-cancel-dialog.png",
+      "caption": "取消预约确认框：提前 10 小时取消，退款 50% 为 ¥67.07、手续费 ¥67.07",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "取消预约对话框",
+        "退款 50% 政策文案",
+        "原金额 ¥134.14",
+        "退款与手续费各 ¥67.07",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "2365b0cc57e09168c6de2bcb7d4da99386b8d7182d0cc79c223e03d6f9b80cbf"
+    },
+    {
+      "file": "07-waitlist-promoted.png",
+      "caption": "取消后的候补结束态：许知由候补中转正并生成预约 #2，顾宁保持已取消",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "已转正状态",
+        "已生成预约 #2",
+        "无剩余候补中",
+        "已取消记录保留",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "6e10049a9a0f02807cd674aebceb4f6bc171b98f26cd0f25ae6119722882e541"
+    },
+    {
+      "file": "08-reservations-after-cancel.png",
+      "caption": "取消后的预约记录：林夏订单保留为已取消，许知订单由候补自动转正为已确认",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 235,
+      "checks": [
+        "林夏记录已取消",
+        "许知记录已确认",
+        "退款金额显示",
+        "无重复预约行",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "74864554c40b3e851070dd878ab1493e4d2dc00707783d1d7b1461d3b04872b0"
+    },
+    {
+      "file": "09-reschedule-dialog.png",
+      "caption": "改期预约弹窗：回填原时间后将许知订单改为 1 月 6 日 09:00 至 10:00，新报价 ¥47.52",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 0,
+      "checks": [
+        "改期预约对话框",
+        "原开始时间回填为 18:00",
+        "新报价 ¥47.52",
+        "确认改期按钮可用",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "d69f812adf7ea6f03d4691797b77bd8debc637c81c6f393c48b764744fabefda"
+    },
+    {
+      "file": "10-reschedule-result.png",
+      "caption": "改期完成态：许知订单时间更新为 2027-01-06 09:00 至 10:00，状态保持已确认",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "scroll_y": 235,
+      "checks": [
+        "许知行新时间 2027-01-06 09:00–10:00",
+        "状态仍为已确认",
+        "订单号 #2 保留",
+        "无内部枚举泄漏"
+      ],
+      "assertions_ok": true,
+      "sha256": "c437a58446a33fed061c7fe475dfde59b4618f294de60ee835a60e18f5bab303"
+    }
+  ]
+}

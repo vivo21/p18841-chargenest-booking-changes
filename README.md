@@ -25,6 +25,7 @@ ChargeNest 充电预约台是一个从 v1 单体小型应用出发的需求变�
 | `review-p18841` | 默认审查分支：v1 初始代码 + 题面 + verifier + 补丁 + 证据 |
 | `solution-ref` | 参考实现：唯一约束时段占用表 + 条件更新 + 幂等键记录 + 退款台账 |
 | `alt-ref` | 替代实现：SQLite `BEGIN IMMEDIATE` 事务串行化 + 区间查询判冲突，不使用占用表 |
+| `variant-ui-plain` | 合规 UI 变体：参考解后端 + 折扣不带负号、预约行不显示行内退款、改期弹窗不显示报价金额，用于证明 verifier 不误杀符合 TASK 的展示差异 |
 | `evade-1-peak-session` | 规避：整段预约只按开始时刻套高峰/平峰，跨档分段仍用一档 |
 | `evade-2-waitlist-blind` | 规避：转正盲取队首，不检查剩余预约是否仍会重叠 |
 | `evade-3-idem-hash` | 规避：同键重放不比较请求摘要，不同请求也返回旧预约 |
@@ -62,7 +63,7 @@ npm run dev
 node verifier\e2e\e2e.mjs
 ```
 
-- 后端 verifier：33 个黑盒用例，每个用例独立进程、独立临时 SQLite，时钟固定。
+- 后端 verifier：40 个黑盒用例，每个用例独立进程、独立临时 SQLite，时钟固定。
 - 前端组件 verifier：12 个用例，mock HTTP 层，按可访问角色与中文界面断言。
 - 浏览器 E2E：10 张 1440×900 截图，截图前有 DOM 断言；manifest 记录每张图的 caption、断言、滚动位置与 SHA-256。
 - 可见回归测试：后端 4 个、前端 2 个，在 v1 基线与参考解上均通过。

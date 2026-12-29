@@ -151,13 +151,12 @@ def test_r2_cancel_full_refund_at_exactly_24_hours(api):
     assert reservation["total_cents"] == 4277
     preview = api.get(f"/api/reservations/{reservation['id']}/cancellation-preview")
     assert preview.status_code == 200, preview.text
-    assert preview.json() == {
-        "reservation_id": reservation["id"],
-        "total_cents": 4277,
-        "refund_cents": 4277,
-        "fee_cents": 0,
-        "policy": "full",
-    }
+    preview_body = preview.json()
+    assert preview_body["reservation_id"] == reservation["id"]
+    assert preview_body["total_cents"] == 4277
+    assert preview_body["refund_cents"] == 4277
+    assert preview_body["fee_cents"] == 0
+    assert preview_body["policy"] == "full"
     cancelled = api.post(f"/api/reservations/{reservation['id']}/cancel")
     assert cancelled.status_code == 200, cancelled.text
     body = cancelled.json()

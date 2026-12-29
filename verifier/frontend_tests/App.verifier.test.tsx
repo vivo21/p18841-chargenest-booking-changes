@@ -29,9 +29,11 @@ function rowContaining(text: string): HTMLElement {
 
 describe("ChargeNest 需求变更后的界面", () => {
   it("renders Chinese labels, statuses and translated connector names", async () => {
-    await renderWorkspace();
+    const { state } = await renderWorkspace();
     expect(screen.getByRole("heading", { name: "ChargeNest 充电预约" })).toBeInTheDocument();
-    expect(screen.getByLabelText("预约会员")).toHaveValue("1");
+    const initialMember = (screen.getByLabelText("预约会员") as HTMLSelectElement).value;
+    expect(initialMember).toBeTruthy();
+    expect(state.members.some((member) => String(member.id) === initialMember)).toBe(true);
     expect(screen.getByRole("heading", { name: "预约记录" })).toBeInTheDocument();
     expect(screen.getAllByText("国标直流").length).toBeGreaterThan(0);
     expect(screen.getAllByText("已确认").length).toBeGreaterThanOrEqual(2);
@@ -52,7 +54,7 @@ describe("ChargeNest 需求变更后的界面", () => {
     await userEvent.click(screen.getByRole("button", { name: "计算报价" }));
     const quotePanel = screen.getByRole("region", { name: "报价明细" });
     expect(await within(quotePanel).findByText("¥149.04")).toBeInTheDocument();
-    expect(within(quotePanel).getByText("-¥14.90")).toBeInTheDocument();
+    expect(within(quotePanel).getByText(/^[-−]?¥14\.90$/)).toBeInTheDocument();
     expect(within(quotePanel).getByText("¥134.14")).toBeInTheDocument();
     expect(within(quotePanel).getAllByText("高峰")).toHaveLength(4);
     expect(within(quotePanel).queryByText("平峰")).not.toBeInTheDocument();
@@ -180,8 +182,14 @@ describe("ChargeNest 需求变更后的界面", () => {
       target: { value: "2027-01-06T10:00" },
     });
     await userEvent.click(within(dialog).getByRole("button", { name: "计算改期报价" }));
-    expect(await within(dialog).findByText("¥42.77")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "确认改期" })).toBeEnabled();
+    await waitFor(() => {
+      expect(
+        calls.filter((call) => call.method === "POST" && call.path === "/api/quote"),
+      ).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "确认改期" })).toBeEnabled();
+    });
     await userEvent.click(within(dialog).getByRole("button", { name: "确认改期" }));
     expect(await screen.findByRole("status")).toHaveTextContent("改期成功，订单 #10 已更新");
     const patchCall = calls.find(

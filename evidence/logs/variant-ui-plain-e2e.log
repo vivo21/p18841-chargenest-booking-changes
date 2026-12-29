@@ -1,0 +1,11 @@
+SHOT 01-main-empty.png 87a9839a1f03 主视图默认态：空库时的新建预约、报价试算、候补空态与中文界面
+SHOT 02-quote-breakdown.png 3b00292fa4da 报价明细展开态：林夏（会员）预约松风路 1 号快充 18:00 至 20:00，四段高峰与 10% 优惠
+SHOT 03-conflict-offer.png c9bf9a9f7a2d 冲突态：许知提交同一时段被占用，界面给出改约提示与加入候补入口
+SHOT 04-waitlist-positions.png 3f745cf3e9da 候补队列存在两条记录：许知第 1 位、顾宁第 2 位，均为候补中
+SHOT 05-waitlist-cancelled.png a60d8a8d59b1 候补取消结束态：顾宁记录变为已取消，只保留许知第 1 位
+SHOT 06-cancel-dialog.png 2365b0cc57e0 取消预约确认框：提前 10 小时取消，退款 50% 为 ¥67.07、手续费 ¥67.07
+SHOT 07-waitlist-promoted.png 6e10049a9a0f 取消后的候补结束态：许知由候补中转正并生成预约 #2，顾宁保持已取消
+SHOT 08-reservations-after-cancel.png 644528c387bf 取消后的预约记录：林夏订单保留为已取消，许知订单由候补自动转正为已确认
+SHOT 09-reschedule-dialog.png 69f7df50b410 改期预约弹窗：回填原时间后改为 1 月 6 日 09:00 至 10:00，计算改期报价后确认按钮可用
+SHOT 10-reschedule-result.png be33e20794f7 改期完成态：许知订单时间更新为 2027-01-06 09:00 至 10:00，状态保持已确认
+WROTE <worktree>\evidence\screenshots\manifest.json with 10 unique screenshots

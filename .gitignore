@@ -6,6 +6,8 @@ backend/data/
 frontend/node_modules/
 frontend/dist/
 frontend/src/__verifier__/
-evidence/logs/e2e-*.log
+evidence/logs/e2e-backend.log
+evidence/logs/e2e-vite.log
+evidence/logs/baseline-hidden-frontend.log
 .DS_Store
 Thumbs.db

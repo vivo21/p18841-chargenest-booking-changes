@@ -1,0 +1,21 @@
+
+ RUN  v2.1.9 <worktree>/frontend
+
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > renders Chinese labels, statuses and translated connector names
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > shows peak/off-peak segment quote, member discount and total
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > submits an idempotency key and shows success feedback
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > reuses the same idempotency key after a network failure retry
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > offers waitlist on conflict and refreshes queue positions after joining
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > shows cancel preview, confirms refund, then renders promoted waitlist
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > quotes a reschedule and patches with expected_version
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > shows waitlist positions and cancels a waiting entry
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > shows backend validation errors and clears a stale quote
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > switches to a compatible charger and clears stale quote when member changes
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > rotates the idempotency key when the form changes after a failed submit
+ ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > clears conflict and success feedback when the form changes
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  21:20:53
+   Duration  3.18s (transform 128ms, setup 130ms, collect 339ms, tests 1.75s, environment 596ms, prepare 109ms)
+

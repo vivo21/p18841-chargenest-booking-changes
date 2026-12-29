@@ -18,8 +18,8 @@
  ✓ src/__verifier__/App.verifier.test.tsx > ChargeNest 需求变更后的界面 > clears conflict and success feedback when the form changes
 
 python.exe : ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
-所在位置 行:1 字符: 428
-+ ... NG='utf-8'; & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path ...
+所在位置 行:1 字符: 517
++ ... NG='utf-8'; & $py (Join-Path $wt 'verifier\run_frontend.py') *> (Join ...
 +                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
@@ -35,13 +35,13 @@ true
 + Received: 
 undefined
 
- ❯ src/__verifier__/App.verifier.test.tsx:83:52
-     81|       (call) => call.method === "POST" && call.path === "/api/reservat…
-     82|     );
-     83|     expect(createCall?.headers["Idempotency-Key"]).toBeTruthy();
+ ❯ src/__verifier__/App.verifier.test.tsx:85:52
+     83|       (call) => call.method === "POST" && call.path === "/api/reservat…
+     84|     );
+     85|     expect(createCall?.headers["Idempotency-Key"]).toBeTruthy();
        |                                                    ^
-     84|     expect(createCall?.body).toMatchObject({
-     85|       charger_id: 1,
+     86|     expect(createCall?.body).toMatchObject({
+     87|       charger_id: 1,
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
 
@@ -55,13 +55,13 @@ true
 + Received: 
 undefined
 
- ❯ src/__verifier__/App.verifier.test.tsx:111:51
-    109|     );
-    110|     expect(creates).toHaveLength(2);
-    111|     expect(creates[0].headers["Idempotency-Key"]).toBeTruthy();
+ ❯ src/__verifier__/App.verifier.test.tsx:113:51
+    111|     );
+    112|     expect(creates).toHaveLength(2);
+    113|     expect(creates[0].headers["Idempotency-Key"]).toBeTruthy();
        |                                                   ^
-    112|     expect(creates[1].headers["Idempotency-Key"]).toBe(creates[0].head…
-    113|   });
+    114|     expect(creates[1].headers["Idempotency-Key"]).toBe(creates[0].head…
+    115|   });
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
 
@@ -75,18 +75,18 @@ true
 + Received: 
 undefined
 
- ❯ src/__verifier__/App.verifier.test.tsx:277:51
-    275|     );
-    276|     expect(creates).toHaveLength(2);
-    277|     expect(creates[0].headers["Idempotency-Key"]).toBeTruthy();
+ ❯ src/__verifier__/App.verifier.test.tsx:285:51
+    283|     );
+    284|     expect(creates).toHaveLength(2);
+    285|     expect(creates[0].headers["Idempotency-Key"]).toBeTruthy();
        |                                                   ^
-    278|     expect(creates[1].headers["Idempotency-Key"]).not.toBe(
-    279|       creates[0].headers["Idempotency-Key"],
+    286|     expect(creates[1].headers["Idempotency-Key"]).not.toBe(
+    287|       creates[0].headers["Idempotency-Key"],
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
 
  Test Files  1 failed (1)
       Tests  3 failed | 9 passed (12)
-   Start at  18:00:45
-   Duration  2.50s (transform 103ms, setup 88ms, collect 255ms, tests 1.49s, environment 370ms, prepare 80ms)
+   Start at  21:19:28
+   Duration  2.99s (transform 129ms, setup 113ms, collect 297ms, tests 1.70s, environment 522ms, prepare 118ms)
 

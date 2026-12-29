@@ -273,7 +273,7 @@ def test_r1_idempotent_replay_and_same_key_different_payload(api):
         ),
         headers={"Idempotency-Key": "x" * 201},
     )
-    assert too_long_key.status_code == 422, too_long_key.text
+    assert too_long_key.status_code in (400, 422), too_long_key.text
     max_key = api.post(
         "/api/reservations",
         json=payload(

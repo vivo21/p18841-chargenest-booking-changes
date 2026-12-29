@@ -1,9 +1,18 @@
-.............F...................                                        [100%]
+.............F........................F.                                 [100%]
 ================================== FAILURES ===================================
 ____________ test_r2_peak_split_crossing_22_00_and_17_30_boundary _____________
 verifier\backend_tests\test_r2_pricing_cancel.py:16: in test_r2_peak_split_crossing_22_00_and_17_30_boundary
     assert data["subtotal_cents"] == 12204
 E   assert 14904 == 12204
+___________ test_r2_six_segment_evening_peak_with_discount_rounding ___________
+verifier\backend_tests\test_r4_review_regressions.py:103: in test_r2_six_segment_evening_peak_with_discount_rounding
+    assert [segment["peak"] for segment in data["segments"]] == [
+E   AssertionError: [{'amount_cents': 2376, 'end_at': '2027-01-05T09:30:00Z', 'energy_kwh': 27.0, 'peak': False, ...}, {'amount_cents': 23... 'peak': False, ...}, {'amount_cents': 2376, 'end_at': '2027-01-05T12:00:00Z', 'energy_kwh': 27.0, 'peak': False, ...}]
+E   assert [False, False... False, False] == [False, False...e, True, True]
+E     
+E     At index 2 diff: False != True
+E     Use -v to get more diff
 =========================== short test summary info ===========================
 FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_peak_split_crossing_22_00_and_17_30_boundary
-1 failed, 32 passed in 34.92s
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r2_six_segment_evening_peak_with_discount_rounding
+2 failed, 38 passed in 41.12s

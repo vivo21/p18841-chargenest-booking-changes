@@ -16,6 +16,6 @@
 
  Test Files  1 passed (1)
       Tests  12 passed (12)
-   Start at  18:00:31
-   Duration  2.55s (transform 105ms, setup 93ms, collect 260ms, tests 1.51s, environment 382ms, prepare 85ms)
+   Start at  21:19:13
+   Duration  3.00s (transform 140ms, setup 129ms, collect 342ms, tests 1.69s, environment 509ms, prepare 103ms)
 

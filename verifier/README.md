@@ -20,7 +20,7 @@ cd ..
 .venv\Scripts\python.exe verifier\run_backend.py
 ```
 
-33 个用例，每个用例都在独立临时 SQLite 数据库和独立 uvicorn 进程上运行，服务端时钟固定为 `2027-01-05T00:00:00Z`。
+40 个用例，每个用例都在独立临时 SQLite 数据库和独立 uvicorn 进程上运行，服务端时钟固定为 `2027-01-05T00:00:00Z`。
 
 ## 运行前端组件 verifier
 
@@ -40,6 +40,7 @@ node verifier\e2e\e2e.mjs
 
 ## 预期基线账
 
-- v1 初始 workspace：后端 verifier 0/33 通过；前端组件 verifier 0/12；可见回归测试后端 4/4、前端 2/2。
-- `solution-ref` 与 `alt-ref`：后端 33/33、前端 12/12。
+- v1 初始 workspace：后端 verifier 0/40 通过；前端组件 verifier 0/12；可见回归测试后端 4/4、前端 2/2。
+- `solution-ref` 与 `alt-ref`：后端 40/40、前端 12/12。
+- `variant-ui-plain`（合规 UI 变体：折扣不带负号、列表不显示行内退款、改期弹窗不显示报价金额）：后端 40/40、前端 12/12、E2E 10 图通过。
 - 规避分支：至少一条核心用例失败，详见仓库根 `EVIDENCE.md`。

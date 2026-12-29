@@ -1,11 +1,11 @@
-
- RUN  v2.1.9 <worktree>/frontend
-
- ✓ src/App.test.tsx > ChargeNest 现有工作台 > shows the page heading, member selector and empty reservation state
- ✓ src/App.test.tsx > ChargeNest 现有工作台 > renders an existing confirmed reservation in the table
-
- Test Files  1 passed (1)
-      Tests  2 passed (2)
-   Start at  17:52:18
-   Duration  1.04s (transform 70ms, setup 94ms, collect 155ms, tests 108ms, environment 395ms, prepare 104ms)
-
+
+ RUN  v2.1.9 <worktree>/frontend
+
+ ✓ src/App.test.tsx > ChargeNest 现有工作台 > shows the page heading, member selector and empty reservation state
+ ✓ src/App.test.tsx > ChargeNest 现有工作台 > renders an existing confirmed reservation in the table
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  17:52:18
+   Duration  1.04s (transform 70ms, setup 94ms, collect 155ms, tests 108ms, environment 395ms, prepare 104ms)
+

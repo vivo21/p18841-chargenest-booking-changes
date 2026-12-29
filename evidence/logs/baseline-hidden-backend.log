@@ -1,4 +1,4 @@
-FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                        [100%]
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                 [100%]
 ================================== FAILURES ===================================
 <worktree>\verifier\backend_tests\test_r1_booking.py:12: AssertionError: {"detail":"Not Found"}
 <worktree>\verifier\backend_tests\test_r1_booking.py:55: AssertionError: 09:30-10:30: 201 {"id":3,"charger_id":1,"member_id":6,"start_at":"2027-01-05T01:30:00Z","end_at":"2027-01-05T02:30:00Z","status":"confirmed","total_cents":5280,"created_at":"2027-01-05T00:00:00Z","cancelled_at":null}
@@ -17,12 +17,12 @@ FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                        [100%]
 <worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:70: AssertionError: {"detail":"Not Found"}
 <worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:106: AssertionError: {"detail":"Not Found"}
 <worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:151: assert 5280 == 4277
-<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:185: assert 5280 == 4277
-<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:207: assert 404 == 200
-<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:217: assert 404 == 200
-<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:240: KeyError: 'refund_cents'
-<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:254: assert 336 == 302
-<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:274: assert 404 == 200
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:184: assert 5280 == 4277
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:206: assert 404 == 200
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:216: assert 404 == 200
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:239: KeyError: 'refund_cents'
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:253: assert 336 == 302
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:273: assert 404 == 200
 <worktree>\verifier\backend_tests\test_r3_waitlist.py:10: AssertionError: {"detail":"Not Found"}
 <worktree>\verifier\backend_tests\test_r3_waitlist.py:32: AssertionError: assert 404 == 409
 <worktree>\verifier\backend_tests\test_r3_waitlist.py:66: AssertionError: {"detail":"Not Found"}
@@ -33,6 +33,13 @@ FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                        [100%]
 <worktree>\verifier\backend_tests\test_r3_waitlist.py:210: assert 336 == 302
 <worktree>\verifier\backend_tests\test_r3_waitlist.py:232: assert (201 == 201 and 404 == 201)
 <worktree>\verifier\backend_tests\test_r3_waitlist.py:262: assert (201 == 201 and 404 == 201)
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:22: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:36: AssertionError: {"id":2,"charger_id":1,"member_id":3,"start_at":"2027-01-05T01:00:00Z","end_at":"2027-01-05T02:00:00Z","status":"confirmed","total_cents":5280,"created_at":"2027-01-05T00:00:00Z","cancelled_at":null}
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:49: AssertionError: 404 {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:58: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:77: AssertionError: {'cancelled_at': None, 'charger_id': 6, 'created_at': '2027-01-05T00:00:00Z', 'end_at': '2027-01-05T03:00:00Z', ...}
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:101: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r4_review_regressions.py:134: AssertionError: {"detail":"Not Found"}
 =========================== short test summary info ===========================
 FAILED verifier/backend_tests/test_r1_booking.py::test_r1_valid_booking_quote_create_and_price
 FAILED verifier/backend_tests/test_r1_booking.py::test_r1_adjacent_allowed_and_all_overlap_shapes_rejected
@@ -67,4 +74,11 @@ FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_reschedule_releases_o
 FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_promotion_uses_tariff_current_at_promotion_time
 FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_concurrent_cancel_does_not_promote_twice
 FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_promoted_entry_cannot_be_cancelled_and_waiting_cancel_is_idempotent
-33 failed in 33.77s
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r2_discount_exact_half_cent_rounds_up
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r1_idempotency_key_minimum_length_one_replays
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r3_waitlist_rejects_when_only_cancelled_reservation_overlaps
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r3_cancelled_waitlist_entry_does_not_block_new_join
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r2_reschedule_uses_tariff_current_at_reschedule_time
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r2_six_segment_evening_peak_with_discount_rounding
+FAILED verifier/backend_tests/test_r4_review_regressions.py::test_r3_waitlist_member_filter_and_per_charger_positions
+40 failed in 40.35s

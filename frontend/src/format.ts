@@ -14,6 +14,11 @@ export function shanghaiLocalToIso(value: string): string | null {
   return parsed.toISOString();
 }
 
+export function isoToShanghaiInput(iso: string): string {
+  const shanghai = new Date(new Date(iso).getTime() + 8 * 60 * 60 * 1000);
+  return shanghai.toISOString().slice(0, 16);
+}
+
 export function formatShanghai(iso: string): string {
   const shanghai = new Date(new Date(iso).getTime() + 8 * 60 * 60 * 1000);
   return shanghai.toISOString().slice(0, 16).replace("T", " ");
@@ -28,16 +33,24 @@ export function connectorLabel(value: string): string {
   return value === "GB_DC" ? "国标直流" : "国标交流";
 }
 
+export function tierLabel(value: string): string {
+  return value === "plus" ? "会员" : "普通";
+}
+
 export function statusLabel(value: string): string {
-  if (value === "confirmed") {
-    return "已确认";
-  }
-  if (value === "cancelled") {
-    return "已取消";
-  }
-  return value;
+  return (
+    {
+      confirmed: "已确认",
+      cancelled: "已取消",
+      waiting: "候补中",
+      promoted: "已转正",
+      full: "全额退款",
+      half: "退款 50%",
+      none: "不可退款",
+    }[value] || value
+  );
 }
 
 export function memberLabel(member: { name: string; tier: string }): string {
-  return `${member.name} · ${member.tier === "plus" ? "会员" : "普通"}`;
+  return `${member.name} · ${tierLabel(member.tier)}`;
 }

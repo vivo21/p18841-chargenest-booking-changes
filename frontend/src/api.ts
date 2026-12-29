@@ -1,4 +1,13 @@
-import type { BookingPayload, Charger, Member, Reservation } from "./types";
+import type {
+  BookingPayload,
+  CancellationPreview,
+  Charger,
+  Member,
+  Quote,
+  RefundRecord,
+  Reservation,
+  WaitlistEntry,
+} from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -41,15 +50,68 @@ export function fetchReservations(): Promise<Reservation[]> {
   return request<Reservation[]>("/api/reservations");
 }
 
-export function createReservation(payload: BookingPayload): Promise<Reservation> {
+export function fetchWaitlist(): Promise<WaitlistEntry[]> {
+  return request<WaitlistEntry[]>("/api/waitlist");
+}
+
+export function requestQuote(payload: BookingPayload): Promise<Quote> {
+  return request<Quote>("/api/quote", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createReservation(
+  payload: BookingPayload,
+  idempotencyKey: string,
+): Promise<Reservation> {
   return request<Reservation>("/api/reservations", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
+export function rescheduleReservation(
+  reservationId: number,
+  payload: BookingPayload & { expected_version: number },
+): Promise<Reservation> {
+  return request<Reservation>(`/api/reservations/${reservationId}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      start_at: payload.start_at,
+      end_at: payload.end_at,
+      expected_version: payload.expected_version,
+    }),
+  });
+}
+
 export function cancelReservation(reservationId: number): Promise<Reservation> {
   return request<Reservation>(`/api/reservations/${reservationId}/cancel`, {
     method: "POST",
+  });
+}
+
+export function previewCancellation(
+  reservationId: number,
+): Promise<CancellationPreview> {
+  return request<CancellationPreview>(
+    `/api/reservations/${reservationId}/cancellation-preview`,
+  );
+}
+
+export function fetchRefunds(reservationId: number): Promise<RefundRecord[]> {
+  return request<RefundRecord[]>(`/api/reservations/${reservationId}/refunds`);
+}
+
+export function joinWaitlist(payload: BookingPayload): Promise<WaitlistEntry> {
+  return request<WaitlistEntry>("/api/waitlist", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function cancelWaitlistEntry(entryId: number): Promise<WaitlistEntry> {
+  return request<WaitlistEntry>(`/api/waitlist/${entryId}`, {
+    method: "DELETE",
   });
 }

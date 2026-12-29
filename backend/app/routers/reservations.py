@@ -1,14 +1,22 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Reservation
-from ..presenters import reservation_out
-from ..schemas import ReservationCreate
-from ..services import cancel_reservation, create_reservation
+from ..presenters import refund_out, reservation_out
+from ..schemas import ReservationCreate, ReservationReschedule
+from ..services import (
+    build_quote,
+    cancel_reservation,
+    cancellation_preview,
+    create_reservation,
+    list_refunds,
+    reschedule_reservation,
+)
 
 router = APIRouter(prefix="/api", tags=["reservations"])
 
@@ -39,11 +47,28 @@ def get_reservation(reservation_id: int, db: Session = Depends(get_db)) -> dict:
     return reservation_out(reservation)
 
 
-@router.post("/reservations", status_code=201)
+@router.post("/reservations")
 def post_reservation(
-    payload: ReservationCreate, request: Request, db: Session = Depends(get_db)
+    payload: ReservationCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    reservation, created = create_reservation(db, payload, idempotency_key, request.app.state.clock())
+    return JSONResponse(
+        status_code=201 if created else 200,
+        content=reservation_out(reservation),
+    )
+
+
+@router.patch("/reservations/{reservation_id}")
+def patch_reservation(
+    reservation_id: int,
+    payload: ReservationReschedule,
+    request: Request,
+    db: Session = Depends(get_db),
 ) -> dict:
-    reservation = create_reservation(db, payload, request.app.state.clock())
+    reservation = reschedule_reservation(db, reservation_id, payload, request.app.state.clock())
     return reservation_out(reservation)
 
 
@@ -51,3 +76,15 @@ def post_reservation(
 def post_cancel(reservation_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
     reservation = cancel_reservation(db, reservation_id, request.app.state.clock())
     return reservation_out(reservation)
+
+
+@router.get("/reservations/{reservation_id}/cancellation-preview")
+def get_cancellation_preview(
+    reservation_id: int, request: Request, db: Session = Depends(get_db)
+) -> dict:
+    return cancellation_preview(db, reservation_id, request.app.state.clock())
+
+
+@router.get("/reservations/{reservation_id}/refunds")
+def get_refunds(reservation_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    return [refund_out(refund) for refund in list_refunds(db, reservation_id)]

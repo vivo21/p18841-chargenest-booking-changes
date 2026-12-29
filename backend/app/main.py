@@ -10,8 +10,8 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import env_database_url, env_now
-from .db import build_engine, build_session_factory, init_schema, seed_data
-from .routers import chargers, members, reservations
+from .db import build_engine, build_session_factory, get_db, init_schema, seed_data
+from .routers import chargers, members, quotes, reservations, waitlist
 
 
 def create_app(
@@ -19,7 +19,7 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     seed: bool = True,
 ) -> FastAPI:
-    app = FastAPI(title="ChargeNest API", version="1.0.0")
+    app = FastAPI(title="ChargeNest API", version="2.0.0")
     engine = build_engine(database_url or env_database_url())
     session_factory = build_session_factory(engine)
     init_schema(engine)
@@ -49,7 +49,9 @@ def create_app(
 
     app.include_router(members.router)
     app.include_router(chargers.router)
+    app.include_router(quotes.router)
     app.include_router(reservations.router)
+    app.include_router(waitlist.router)
     return app
 
 

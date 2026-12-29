@@ -10,16 +10,23 @@ from .models import Base, Charger, Member
 def build_engine(database_url: str):
     is_sqlite = database_url.startswith("sqlite")
     connect_args = {"check_same_thread": False, "timeout": 30} if is_sqlite else {}
+    if is_sqlite:
+        connect_args["isolation_level"] = None
     engine = create_engine(database_url, connect_args=connect_args, future=True)
     if is_sqlite:
         @event.listens_for(engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection, _connection_record):
+            dbapi_connection.isolation_level = None
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA busy_timeout=30000")
             if "memory" not in database_url:
                 cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
+
+        @event.listens_for(engine, "begin")
+        def _begin_immediate(connection):
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
     return engine
 
 

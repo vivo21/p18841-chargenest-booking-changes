@@ -17,6 +17,19 @@ class ReservationCreate(StrictModel):
     end_at: datetime
 
 
+class ReservationReschedule(StrictModel):
+    start_at: datetime
+    end_at: datetime
+    expected_version: int = Field(ge=1)
+
+
+class WaitlistCreate(StrictModel):
+    charger_id: int = Field(gt=0)
+    member_id: int = Field(gt=0)
+    start_at: datetime
+    end_at: datetime
+
+
 class ChargerUpdate(StrictModel):
     status: Literal["available", "maintenance"] | None = None
     peak_cents_per_kwh: int | None = Field(default=None, gt=0, le=100000)

@@ -1,0 +1,2927 @@
+diff --git a/backend/app/db_dependencies.py b/backend/app/db_dependencies.py
+new file mode 100644
+index 0000000..d1d82cc
+--- /dev/null
++++ b/backend/app/db_dependencies.py
+@@ -0,0 +1,7 @@
++from __future__ import annotations
++
++from fastapi import Request
++
++from .db import get_db
++
++__all__ = ["get_db"]
+diff --git a/backend/app/main.py b/backend/app/main.py
+index c1f88f0..0c7a4fb 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -10,8 +10,8 @@ from sqlalchemy import text
+ from starlette.exceptions import HTTPException as StarletteHTTPException
+ 
+ from .config import env_database_url, env_now
+-from .db import build_engine, build_session_factory, init_schema, seed_data
+-from .routers import chargers, members, reservations
++from .db import build_engine, build_session_factory, get_db, init_schema, seed_data
++from .routers import chargers, members, quotes, reservations, waitlist
+ 
+ 
+ def create_app(
+@@ -19,7 +19,7 @@ def create_app(
+     clock: Callable[[], datetime] | None = None,
+     seed: bool = True,
+ ) -> FastAPI:
+-    app = FastAPI(title="ChargeNest API", version="1.0.0")
++    app = FastAPI(title="ChargeNest API", version="2.0.0")
+     engine = build_engine(database_url or env_database_url())
+     session_factory = build_session_factory(engine)
+     init_schema(engine)
+@@ -49,7 +49,9 @@ def create_app(
+ 
+     app.include_router(members.router)
+     app.include_router(chargers.router)
++    app.include_router(quotes.router)
+     app.include_router(reservations.router)
++    app.include_router(waitlist.router)
+     return app
+ 
+ 
+diff --git a/backend/app/models.py b/backend/app/models.py
+index 59787dd..839f549 100644
+--- a/backend/app/models.py
++++ b/backend/app/models.py
+@@ -2,7 +2,7 @@ from __future__ import annotations
+ 
+ from datetime import datetime
+ 
+-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
++from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+ 
+ 
+@@ -41,6 +41,60 @@ class Reservation(Base):
+     start_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+     end_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+     status: Mapped[str] = mapped_column(String(16), nullable=False, default="confirmed")
++    subtotal_cents: Mapped[int] = mapped_column(Integer, nullable=False)
++    discount_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+     total_cents: Mapped[int] = mapped_column(Integer, nullable=False)
++    refund_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    refund_policy: Mapped[str | None] = mapped_column(String(16), nullable=True)
++    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
++
++
++class ReservationSlot(Base):
++    __tablename__ = "reservation_slots"
++    __table_args__ = (
++        UniqueConstraint("charger_id", "slot_start", name="uq_charger_slot"),
++    )
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    reservation_id: Mapped[int] = mapped_column(
++        ForeignKey("reservations.id", ondelete="CASCADE"), nullable=False, index=True
++    )
++    charger_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
++    slot_start: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
++
++
++class Refund(Base):
++    __tablename__ = "refunds"
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    reservation_id: Mapped[int] = mapped_column(
++        ForeignKey("reservations.id"), nullable=False, unique=True
++    )
++    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
++    fee_cents: Mapped[int] = mapped_column(Integer, nullable=False)
++    policy: Mapped[str] = mapped_column(String(16), nullable=False)
++    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
++
++
++class WaitlistEntry(Base):
++    __tablename__ = "waitlist_entries"
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    charger_id: Mapped[int] = mapped_column(ForeignKey("chargers.id"), nullable=False, index=True)
++    member_id: Mapped[int] = mapped_column(ForeignKey("members.id"), nullable=False, index=True)
++    start_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
++    end_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
++    status: Mapped[str] = mapped_column(String(16), nullable=False, default="waiting")
++    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
++    promoted_reservation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
++
++
++class IdempotencyRecord(Base):
++    __tablename__ = "idempotency_records"
++
++    scope_key: Mapped[str] = mapped_column(String(300), primary_key=True)
++    reservation_id: Mapped[int] = mapped_column(ForeignKey("reservations.id"), nullable=False)
++    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
++    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+diff --git a/backend/app/presenters.py b/backend/app/presenters.py
+index dbe1930..7c11185 100644
+--- a/backend/app/presenters.py
++++ b/backend/app/presenters.py
+@@ -1,6 +1,6 @@
+ from __future__ import annotations
+ 
+-from .models import Charger, Member, Reservation
++from .models import Charger, Member, Refund, Reservation, WaitlistEntry
+ from .timeutil import iso_z
+ 
+ 
+@@ -34,7 +34,37 @@ def reservation_out(reservation: Reservation) -> dict:
+         "start_at": iso_z(reservation.start_at),
+         "end_at": iso_z(reservation.end_at),
+         "status": reservation.status,
++        "subtotal_cents": reservation.subtotal_cents,
++        "discount_cents": reservation.discount_cents,
+         "total_cents": reservation.total_cents,
++        "refund_cents": reservation.refund_cents,
++        "refund_policy": reservation.refund_policy,
++        "version": reservation.version,
+         "created_at": iso_z(reservation.created_at),
+         "cancelled_at": iso_z(reservation.cancelled_at),
+     }
++
++
++def waitlist_out(entry: WaitlistEntry, position: int | None) -> dict:
++    return {
++        "id": entry.id,
++        "charger_id": entry.charger_id,
++        "member_id": entry.member_id,
++        "start_at": iso_z(entry.start_at),
++        "end_at": iso_z(entry.end_at),
++        "status": entry.status,
++        "position": position,
++        "created_at": iso_z(entry.created_at),
++        "promoted_reservation_id": entry.promoted_reservation_id,
++    }
++
++
++def refund_out(refund: Refund) -> dict:
++    return {
++        "id": refund.id,
++        "reservation_id": refund.reservation_id,
++        "amount_cents": refund.amount_cents,
++        "fee_cents": refund.fee_cents,
++        "policy": refund.policy,
++        "created_at": iso_z(refund.created_at),
++    }
+diff --git a/backend/app/pricing.py b/backend/app/pricing.py
+new file mode 100644
+index 0000000..d1641d3
+--- /dev/null
++++ b/backend/app/pricing.py
+@@ -0,0 +1,68 @@
++from __future__ import annotations
++
++from datetime import datetime, timedelta
++from decimal import Decimal, ROUND_HALF_UP
++
++from .models import Charger, Member
++from .timeutil import PEAK_END, PEAK_START, SHANGHAI, iso_z
++
++HALF_HOUR_ENERGY_FACTOR = Decimal("0.45")
++MEMBER_DISCOUNT = Decimal("0.10")
++
++
++def round_half_up(value: Decimal) -> int:
++    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++
++
++def compute_price(
++    charger: Charger,
++    member: Member,
++    start_at: datetime,
++    end_at: datetime,
++) -> dict:
++    energy = Decimal(charger.power_kw) * HALF_HOUR_ENERGY_FACTOR
++    segments: list[dict] = []
++    subtotal = 0
++    cursor = start_at
++    while cursor < end_at:
++        segment_end = cursor + timedelta(minutes=30)
++        local_start = cursor.astimezone(SHANGHAI)
++        is_peak = PEAK_START <= local_start.time() < PEAK_END
++        rate = charger.peak_cents_per_kwh if is_peak else charger.off_peak_cents_per_kwh
++        amount = round_half_up(energy * Decimal(rate))
++        subtotal += amount
++        segments.append(
++            {
++                "start_at": iso_z(cursor),
++                "end_at": iso_z(segment_end),
++                "peak": is_peak,
++                "rate_cents_per_kwh": rate,
++                "energy_kwh": float(energy),
++                "amount_cents": amount,
++            }
++        )
++        cursor = segment_end
++    discount = round_half_up(Decimal(subtotal) * MEMBER_DISCOUNT) if member.tier == "plus" else 0
++    total = subtotal - discount
++    return {
++        "subtotal_cents": subtotal,
++        "discount_cents": discount,
++        "total_cents": total,
++        "currency": "CNY",
++        "segments": segments,
++    }
++
++
++def cancellation_amounts(total_cents: int, start_at: datetime, now: datetime) -> tuple[str, int, int]:
++    remaining = start_at - now
++    if remaining >= timedelta(hours=24):
++        policy = "full"
++        ratio = Decimal("1")
++    elif remaining >= timedelta(hours=2):
++        policy = "half"
++        ratio = Decimal("0.5")
++    else:
++        policy = "none"
++        ratio = Decimal("0")
++    refund = round_half_up(Decimal(total_cents) * ratio)
++    return policy, refund, total_cents - refund
+diff --git a/backend/app/routers/quotes.py b/backend/app/routers/quotes.py
+new file mode 100644
+index 0000000..6f79790
+--- /dev/null
++++ b/backend/app/routers/quotes.py
+@@ -0,0 +1,15 @@
++from __future__ import annotations
++
++from fastapi import APIRouter, Depends, Request
++from sqlalchemy.orm import Session
++
++from ..db import get_db
++from ..schemas import ReservationCreate
++from ..services import build_quote
++
++router = APIRouter(prefix="/api", tags=["quotes"])
++
++
++@router.post("/quote")
++def quote(payload: ReservationCreate, request: Request, db: Session = Depends(get_db)) -> dict:
++    return build_quote(db, payload, request.app.state.clock())
+diff --git a/backend/app/routers/reservations.py b/backend/app/routers/reservations.py
+index 9cec698..a2ed6f5 100644
+--- a/backend/app/routers/reservations.py
++++ b/backend/app/routers/reservations.py
+@@ -1,14 +1,22 @@
+ from __future__ import annotations
+ 
+-from fastapi import APIRouter, Depends, HTTPException, Request
++from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
++from fastapi.responses import JSONResponse
+ from sqlalchemy import select
+ from sqlalchemy.orm import Session
+ 
+ from ..db import get_db
+ from ..models import Reservation
+-from ..presenters import reservation_out
+-from ..schemas import ReservationCreate
+-from ..services import cancel_reservation, create_reservation
++from ..presenters import refund_out, reservation_out
++from ..schemas import ReservationCreate, ReservationReschedule
++from ..services import (
++    build_quote,
++    cancel_reservation,
++    cancellation_preview,
++    create_reservation,
++    list_refunds,
++    reschedule_reservation,
++)
+ 
+ router = APIRouter(prefix="/api", tags=["reservations"])
+ 
+@@ -39,11 +47,28 @@ def get_reservation(reservation_id: int, db: Session = Depends(get_db)) -> dict:
+     return reservation_out(reservation)
+ 
+ 
+-@router.post("/reservations", status_code=201)
++@router.post("/reservations")
+ def post_reservation(
+-    payload: ReservationCreate, request: Request, db: Session = Depends(get_db)
++    payload: ReservationCreate,
++    request: Request,
++    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
++    db: Session = Depends(get_db),
++) -> JSONResponse:
++    reservation, created = create_reservation(db, payload, idempotency_key, request.app.state.clock())
++    return JSONResponse(
++        status_code=201 if created else 200,
++        content=reservation_out(reservation),
++    )
++
++
++@router.patch("/reservations/{reservation_id}")
++def patch_reservation(
++    reservation_id: int,
++    payload: ReservationReschedule,
++    request: Request,
++    db: Session = Depends(get_db),
+ ) -> dict:
+-    reservation = create_reservation(db, payload, request.app.state.clock())
++    reservation = reschedule_reservation(db, reservation_id, payload, request.app.state.clock())
+     return reservation_out(reservation)
+ 
+ 
+@@ -51,3 +76,15 @@ def post_reservation(
+ def post_cancel(reservation_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
+     reservation = cancel_reservation(db, reservation_id, request.app.state.clock())
+     return reservation_out(reservation)
++
++
++@router.get("/reservations/{reservation_id}/cancellation-preview")
++def get_cancellation_preview(
++    reservation_id: int, request: Request, db: Session = Depends(get_db)
++) -> dict:
++    return cancellation_preview(db, reservation_id, request.app.state.clock())
++
++
++@router.get("/reservations/{reservation_id}/refunds")
++def get_refunds(reservation_id: int, db: Session = Depends(get_db)) -> list[dict]:
++    return [refund_out(refund) for refund in list_refunds(db, reservation_id)]
+diff --git a/backend/app/routers/waitlist.py b/backend/app/routers/waitlist.py
+new file mode 100644
+index 0000000..53e5e40
+--- /dev/null
++++ b/backend/app/routers/waitlist.py
+@@ -0,0 +1,51 @@
++from __future__ import annotations
++
++from fastapi import APIRouter, Depends, Request
++from fastapi.responses import JSONResponse
++from sqlalchemy.orm import Session
++
++from ..db import get_db
++from ..presenters import waitlist_out
++from ..schemas import WaitlistCreate
++from ..services import cancel_waitlist_entry, join_waitlist, list_waitlist
++
++router = APIRouter(prefix="/api", tags=["waitlist"])
++
++
++@router.get("/waitlist")
++def get_waitlist(
++    charger_id: int | None = None,
++    member_id: int | None = None,
++    db: Session = Depends(get_db),
++) -> list[dict]:
++    rows = list_waitlist(db, charger_id, member_id)
++    return [waitlist_out(entry, position) for entry, position in rows]
++
++
++@router.post("/waitlist")
++def post_waitlist(
++    payload: WaitlistCreate, request: Request, db: Session = Depends(get_db)
++) -> JSONResponse:
++    entry, created = join_waitlist(db, payload, request.app.state.clock())
++    return JSONResponse(
++        status_code=201 if created else 200,
++        content=_waitlist_dict(db, entry),
++    )
++
++
++def _waitlist_dict(db: Session, entry) -> dict:
++    rows = list_waitlist(db, entry.charger_id, None)
++    for candidate, position in rows:
++        if candidate.id == entry.id:
++            return waitlist_out(candidate, position)
++    return waitlist_out(entry, None)
++
++
++@router.delete("/waitlist/{entry_id}")
++def delete_waitlist(entry_id: int, db: Session = Depends(get_db)) -> dict:
++    entry = cancel_waitlist_entry(db, entry_id)
++    rows = list_waitlist(db, entry.charger_id, None)
++    for candidate, position in rows:
++        if candidate.id == entry.id:
++            return waitlist_out(candidate, position)
++    return waitlist_out(entry, None)
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 519e542..74a5c26 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -17,6 +17,19 @@ class ReservationCreate(StrictModel):
+     end_at: datetime
+ 
+ 
++class ReservationReschedule(StrictModel):
++    start_at: datetime
++    end_at: datetime
++    expected_version: int = Field(ge=1)
++
++
++class WaitlistCreate(StrictModel):
++    charger_id: int = Field(gt=0)
++    member_id: int = Field(gt=0)
++    start_at: datetime
++    end_at: datetime
++
++
+ class ChargerUpdate(StrictModel):
+     status: Literal["available", "maintenance"] | None = None
+     peak_cents_per_kwh: int | None = Field(default=None, gt=0, le=100000)
+diff --git a/backend/app/services.py b/backend/app/services.py
+index c6a3d55..6836083 100644
+--- a/backend/app/services.py
++++ b/backend/app/services.py
+@@ -1,18 +1,39 @@
+ from __future__ import annotations
+ 
++import hashlib
++import json
+ from datetime import datetime
+-from decimal import Decimal, ROUND_HALF_UP
+ 
+ from fastapi import HTTPException
+-from sqlalchemy import select
++from sqlalchemy import delete, select, update
++from sqlalchemy.exc import IntegrityError
+ from sqlalchemy.orm import Session
+ 
+-from .models import Charger, Member, Reservation
+-from .schemas import ChargerUpdate, ReservationCreate
+-from .timeutil import to_db_utc, validate_basic_window
++from .models import (
++    Charger,
++    IdempotencyRecord,
++    Member,
++    Refund,
++    Reservation,
++    ReservationSlot,
++    WaitlistEntry,
++)
++from .pricing import cancellation_amounts, compute_price
++from .schemas import ChargerUpdate, ReservationCreate, ReservationReschedule, WaitlistCreate
++from .timeutil import (
++    UTC,
++    from_db_utc,
++    iso_z,
++    slot_starts,
++    to_db_utc,
++    utc_naive_now,
++    validate_window,
++)
+ 
+ 
+-def load_member_and_charger(db: Session, member_id: int, charger_id: int) -> tuple[Member, Charger]:
++def _load_member_and_charger(
++    db: Session, member_id: int, charger_id: int
++) -> tuple[Member, Charger]:
+     member = db.get(Member, member_id)
+     if member is None:
+         raise HTTPException(status_code=404, detail="会员不存在")
+@@ -23,43 +44,445 @@ def load_member_and_charger(db: Session, member_id: int, charger_id: int) -> tup
+         raise HTTPException(status_code=409, detail="会员已停用，无法预约")
+     if charger.status != "available":
+         raise HTTPException(status_code=409, detail="充电桩维护中，暂不可预约")
++    if charger.connector != member.vehicle_connector:
++        raise HTTPException(status_code=409, detail="车辆接口与充电桩不匹配")
+     return member, charger
+ 
+ 
+-def simple_total_cents(charger: Charger, start_at: datetime, end_at: datetime) -> int:
+-    hours = Decimal(int((end_at - start_at).total_seconds())) / Decimal(3600)
+-    amount = Decimal(charger.power_kw) * hours * Decimal(charger.off_peak_cents_per_kwh)
+-    return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++def _slot_conflict(
++    db: Session,
++    charger_id: int,
++    slots: list[datetime],
++    exclude_reservation_id: int | None = None,
++) -> bool:
++    query = select(ReservationSlot.id).where(
++        ReservationSlot.charger_id == charger_id,
++        ReservationSlot.slot_start.in_(slots),
++    )
++    if exclude_reservation_id is not None:
++        query = query.where(ReservationSlot.reservation_id != exclude_reservation_id)
++    return db.execute(query.limit(1)).first() is not None
++
++
++def _add_reservation_slots(db: Session, reservation: Reservation, slots: list[datetime]) -> None:
++    db.add_all(
++        [
++            ReservationSlot(
++                reservation_id=reservation.id,
++                charger_id=reservation.charger_id,
++                slot_start=(
++                    slot.astimezone(UTC).replace(tzinfo=None)
++                    if slot.tzinfo is not None
++                    else slot
++                ),
++            )
++            for slot in slots
++        ]
++    )
++
++
++def _slots_naive(start_aware: datetime, end_aware: datetime) -> list[datetime]:
++    return [slot.replace(tzinfo=None) for slot in slot_starts(start_aware, end_aware)]
++
+ 
++def build_quote(db: Session, payload: ReservationCreate, now: datetime) -> dict:
++    member, charger = _load_member_and_charger(db, payload.member_id, payload.charger_id)
++    start, end = validate_window(payload.start_at, payload.end_at, now)
++    return compute_price(charger, member, start, end)
+ 
+-def create_reservation(db: Session, payload: ReservationCreate, now: datetime) -> Reservation:
+-    member, charger = load_member_and_charger(db, payload.member_id, payload.charger_id)
+-    start, end = validate_basic_window(payload.start_at, payload.end_at, now)
++
++def _request_hash(payload: ReservationCreate, start: datetime, end: datetime) -> str:
++    canonical = json.dumps(
++        {
++            "charger_id": payload.charger_id,
++            "member_id": payload.member_id,
++            "start_at": iso_z(start),
++            "end_at": iso_z(end),
++        },
++        ensure_ascii=False,
++        sort_keys=True,
++        separators=(",", ":"),
++    )
++    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
++
++
++def _idempotency_scope(member_id: int, key: str) -> str:
++    return f"reservation-create:{member_id}:{key}"
++
++
++def _replay_if_present(
++    db: Session, scope: str, request_hash: str
++) -> tuple[Reservation, bool] | None:
++    record = db.get(IdempotencyRecord, scope)
++    if record is None:
++        return None
++    if record.request_hash != request_hash:
++        raise HTTPException(status_code=409, detail="Idempotency-Key 已用于不同的预约请求")
++    reservation = db.get(Reservation, record.reservation_id)
++    if reservation is None:
++        raise HTTPException(status_code=409, detail="幂等记录关联的预约不存在")
++    return reservation, False
++
++
++def create_reservation(
++    db: Session,
++    payload: ReservationCreate,
++    idempotency_key: str | None,
++    now: datetime,
++) -> tuple[Reservation, bool]:
++    if idempotency_key is not None and (not idempotency_key.strip() or len(idempotency_key) > 200):
++        raise HTTPException(status_code=422, detail="Idempotency-Key 长度必须为 1 至 200")
++    member, charger = _load_member_and_charger(db, payload.member_id, payload.charger_id)
++    start, end = validate_window(payload.start_at, payload.end_at, now)
++    scoped_key = _idempotency_scope(member.id, idempotency_key) if idempotency_key else None
++    request_hash = _request_hash(payload, start, end)
++    if scoped_key:
++        replay = _replay_if_present(db, scoped_key, request_hash)
++        if replay is not None:
++            return replay
++    slots = _slots_naive(start, end)
++    if _slot_conflict(db, charger.id, slots):
++        if scoped_key:
++            replay = _replay_if_present(db, scoped_key, request_hash)
++            if replay is not None:
++                return replay
++        raise HTTPException(status_code=409, detail="该时段已被占用，请改约或加入候补")
++    price = compute_price(charger, member, start, end)
+     reservation = Reservation(
+         charger_id=charger.id,
+         member_id=member.id,
+         start_at=to_db_utc(start),
+         end_at=to_db_utc(end),
+         status="confirmed",
+-        total_cents=simple_total_cents(charger, start, end),
+-        created_at=now.replace(tzinfo=None),
++        subtotal_cents=price["subtotal_cents"],
++        discount_cents=price["discount_cents"],
++        total_cents=price["total_cents"],
++        refund_cents=0,
++        refund_policy=None,
++        version=1,
++        created_at=utc_naive_now(now),
+     )
+-    db.add(reservation)
+-    db.commit()
++    try:
++        db.add(reservation)
++        db.flush()
++        _add_reservation_slots(db, reservation, slots)
++        if scoped_key:
++            db.add(
++                IdempotencyRecord(
++                    scope_key=scoped_key,
++                    reservation_id=reservation.id,
++                    request_hash=request_hash,
++                    created_at=utc_naive_now(now),
++                )
++            )
++        db.flush()
++        db.commit()
++    except IntegrityError:
++        db.rollback()
++        if scoped_key:
++            replay = _replay_if_present(db, scoped_key, request_hash)
++            if replay is not None:
++                return replay
++        raise HTTPException(status_code=409, detail="该时段已被占用，请改约或加入候补")
+     db.refresh(reservation)
+-    return reservation
++    return reservation, True
++
++
++def reschedule_reservation(
++    db: Session,
++    reservation_id: int,
++    payload: ReservationReschedule,
++    now: datetime,
++) -> Reservation:
++    reservation = db.get(Reservation, reservation_id)
++    if reservation is None:
++        raise HTTPException(status_code=404, detail="预约不存在")
++    if reservation.status != "confirmed":
++        raise HTTPException(status_code=409, detail="已取消的预约不能改期")
++    if reservation.version != payload.expected_version:
++        raise HTTPException(status_code=409, detail="预约已被其他操作修改，请刷新后重试")
++    member, charger = _load_member_and_charger(db, reservation.member_id, reservation.charger_id)
++    start, end = validate_window(payload.start_at, payload.end_at, now)
++    new_slots = _slots_naive(start, end)
++    if _slot_conflict(db, charger.id, new_slots, exclude_reservation_id=reservation.id):
++        raise HTTPException(status_code=409, detail="该时段已被占用，请改约或加入候补")
++    price = compute_price(charger, member, start, end)
++    old_start = reservation.start_at
++    old_end = reservation.end_at
++    changed = old_start != to_db_utc(start) or old_end != to_db_utc(end)
++    try:
++        result = db.execute(
++            update(Reservation)
++            .where(
++                Reservation.id == reservation.id,
++                Reservation.status == "confirmed",
++                Reservation.version == payload.expected_version,
++            )
++            .values(
++                start_at=to_db_utc(start),
++                end_at=to_db_utc(end),
++                subtotal_cents=price["subtotal_cents"],
++                discount_cents=price["discount_cents"],
++                total_cents=price["total_cents"],
++                version=Reservation.version + 1,
++            )
++            .execution_options(synchronize_session=False)
++        )
++        if result.rowcount != 1:
++            db.rollback()
++            raise HTTPException(status_code=409, detail="预约已被其他操作修改，请刷新后重试")
++        db.execute(delete(ReservationSlot).where(ReservationSlot.reservation_id == reservation.id))
++        db.add_all(
++            [
++                ReservationSlot(
++                    reservation_id=reservation.id,
++                    charger_id=charger.id,
++                    slot_start=slot,
++                )
++                for slot in new_slots
++            ]
++        )
++        db.flush()
++        if changed:
++            _promote_waitlist(db, charger.id, now)
++        db.commit()
++    except IntegrityError:
++        db.rollback()
++        raise HTTPException(status_code=409, detail="该时段已被占用，请改约或加入候补")
++    db.expire_all()
++    refreshed = db.get(Reservation, reservation_id)
++    assert refreshed is not None
++    return refreshed
++
++
++def _promotion_payload(reservation: Reservation) -> ReservationCreate:
++    return ReservationCreate(
++        charger_id=reservation.charger_id,
++        member_id=reservation.member_id,
++        start_at=from_db_utc(reservation.start_at),
++        end_at=from_db_utc(reservation.end_at),
++    )
++
++
++def _promote_waitlist(db: Session, charger_id: int, now: datetime) -> Reservation | None:
++    entries = (
++        db.execute(
++            select(WaitlistEntry)
++            .where(
++                WaitlistEntry.charger_id == charger_id,
++                WaitlistEntry.status == "waiting",
++            )
++            .order_by(WaitlistEntry.id.asc())
++        )
++        .scalars()
++        .all()
++    )
++    for entry in entries:
++        member = db.get(Member, entry.member_id)
++        charger = db.get(Charger, charger_id)
++        if member is None or charger is None:
++            continue
++        if not member.active or charger.status != "available":
++            continue
++        if charger.connector != member.vehicle_connector:
++            continue
++        start_aware = from_db_utc(entry.start_at)
++        end_aware = from_db_utc(entry.end_at)
++        try:
++            start, end = validate_window(start_aware, end_aware, now)
++        except HTTPException:
++            continue
++        slots = _slots_naive(start, end)
++        if _slot_conflict(db, charger.id, slots):
++            continue
++        price = compute_price(charger, member, start, end)
++        promoted = Reservation(
++            charger_id=charger.id,
++            member_id=member.id,
++            start_at=to_db_utc(start),
++            end_at=to_db_utc(end),
++            status="confirmed",
++            subtotal_cents=price["subtotal_cents"],
++            discount_cents=price["discount_cents"],
++            total_cents=price["total_cents"],
++            refund_cents=0,
++            refund_policy=None,
++            version=1,
++            created_at=utc_naive_now(now),
++        )
++        db.add(promoted)
++        db.flush()
++        _add_reservation_slots(db, promoted, slots)
++        db.flush()
++        entry.status = "promoted"
++        entry.promoted_reservation_id = promoted.id
++        db.flush()
++        return promoted
++    return None
+ 
+ 
+ def cancel_reservation(db: Session, reservation_id: int, now: datetime) -> Reservation:
+     reservation = db.get(Reservation, reservation_id)
+     if reservation is None:
+         raise HTTPException(status_code=404, detail="预约不存在")
+-    if reservation.status == "confirmed":
+-        reservation.status = "cancelled"
+-        reservation.cancelled_at = now.replace(tzinfo=None)
++    if reservation.status == "cancelled":
++        return reservation
++    start_aware = from_db_utc(reservation.start_at)
++    policy, refund, fee = cancellation_amounts(reservation.total_cents, start_aware, now)
++    try:
++        result = db.execute(
++            update(Reservation)
++            .where(
++                Reservation.id == reservation.id,
++                Reservation.status == "confirmed",
++            )
++            .values(
++                status="cancelled",
++                refund_cents=refund,
++                refund_policy=policy,
++                cancelled_at=utc_naive_now(now),
++                version=Reservation.version + 1,
++            )
++            .execution_options(synchronize_session=False)
++        )
++        if result.rowcount != 1:
++            db.rollback()
++            refreshed = db.get(Reservation, reservation_id)
++            assert refreshed is not None
++            return refreshed
++        db.execute(delete(ReservationSlot).where(ReservationSlot.reservation_id == reservation.id))
++        db.add(
++            Refund(
++                reservation_id=reservation.id,
++                amount_cents=refund,
++                fee_cents=fee,
++                policy=policy,
++                created_at=utc_naive_now(now),
++            )
++        )
++        db.flush()
++        _promote_waitlist(db, reservation.charger_id, now)
+         db.commit()
+-        db.refresh(reservation)
+-    return reservation
++    except IntegrityError:
++        db.rollback()
++        refreshed = db.get(Reservation, reservation_id)
++        if refreshed is not None and refreshed.status == "cancelled":
++            return refreshed
++        raise HTTPException(status_code=409, detail="取消失败，请重试")
++    db.expire_all()
++    refreshed = db.get(Reservation, reservation_id)
++    assert refreshed is not None
++    return refreshed
++
++
++def cancellation_preview(db: Session, reservation_id: int, now: datetime) -> dict:
++    reservation = db.get(Reservation, reservation_id)
++    if reservation is None:
++        raise HTTPException(status_code=404, detail="预约不存在")
++    if reservation.status == "cancelled":
++        refund = reservation.refund_cents
++        policy = reservation.refund_policy or "none"
++        fee = reservation.total_cents - refund
++    else:
++        policy, refund, fee = cancellation_amounts(
++            reservation.total_cents, from_db_utc(reservation.start_at), now
++        )
++    return {
++        "reservation_id": reservation.id,
++        "total_cents": reservation.total_cents,
++        "refund_cents": refund,
++        "fee_cents": fee,
++        "policy": policy,
++    }
++
++
++def list_refunds(db: Session, reservation_id: int) -> list[Refund]:
++    reservation = db.get(Reservation, reservation_id)
++    if reservation is None:
++        raise HTTPException(status_code=404, detail="预约不存在")
++    return list(
++        db.execute(
++            select(Refund)
++            .where(Refund.reservation_id == reservation_id)
++            .order_by(Refund.id.asc())
++        )
++        .scalars()
++        .all()
++    )
++
++
++def join_waitlist(
++    db: Session, payload: WaitlistCreate, now: datetime
++) -> tuple[WaitlistEntry, bool]:
++    member, charger = _load_member_and_charger(db, payload.member_id, payload.charger_id)
++    start, end = validate_window(payload.start_at, payload.end_at, now)
++    start_db = to_db_utc(start)
++    end_db = to_db_utc(end)
++    existing = db.execute(
++        select(WaitlistEntry).where(
++            WaitlistEntry.charger_id == charger.id,
++            WaitlistEntry.member_id == member.id,
++            WaitlistEntry.start_at == start_db,
++            WaitlistEntry.end_at == end_db,
++            WaitlistEntry.status == "waiting",
++        )
++    ).scalars().first()
++    if existing is not None:
++        return existing, False
++    slots = _slots_naive(start, end)
++    if not _slot_conflict(db, charger.id, slots):
++        raise HTTPException(status_code=409, detail="当前时段可直接预约，无需候补")
++    entry = WaitlistEntry(
++        charger_id=charger.id,
++        member_id=member.id,
++        start_at=start_db,
++        end_at=end_db,
++        status="waiting",
++        created_at=utc_naive_now(now),
++    )
++    db.add(entry)
++    db.commit()
++    db.refresh(entry)
++    return entry, True
++
++
++def list_waitlist(
++    db: Session, charger_id: int | None, member_id: int | None
++) -> list[tuple[WaitlistEntry, int | None]]:
++    query = select(WaitlistEntry)
++    if charger_id is not None:
++        query = query.where(WaitlistEntry.charger_id == charger_id)
++    if member_id is not None:
++        query = query.where(WaitlistEntry.member_id == member_id)
++    entries = list(db.execute(query.order_by(WaitlistEntry.id.asc())).scalars().all())
++    waiting_ids = (
++        db.execute(
++            select(WaitlistEntry.id, WaitlistEntry.charger_id)
++            .where(WaitlistEntry.status == "waiting")
++            .order_by(WaitlistEntry.id.asc())
++        )
++        .all()
++    )
++    positions: dict[int, int] = {}
++    counters: dict[int, int] = {}
++    for entry_id, charge_id in waiting_ids:
++        counters[charge_id] = counters.get(charge_id, 0) + 1
++        positions[entry_id] = counters[charge_id]
++    return [(entry, positions.get(entry.id) if entry.status == "waiting" else None) for entry in entries]
++
++
++def cancel_waitlist_entry(db: Session, entry_id: int) -> WaitlistEntry:
++    entry = db.get(WaitlistEntry, entry_id)
++    if entry is None:
++        raise HTTPException(status_code=404, detail="候补记录不存在")
++    if entry.status == "promoted":
++        raise HTTPException(status_code=409, detail="候补已转正，不能取消候补记录")
++    if entry.status == "cancelled":
++        return entry
++    entry.status = "cancelled"
++    db.commit()
++    db.refresh(entry)
++    return entry
+ 
+ 
+ def update_charger(db: Session, charger_id: int, payload: ChargerUpdate) -> Charger:
+diff --git a/backend/app/timeutil.py b/backend/app/timeutil.py
+index 2f8f37d..2746fb8 100644
+--- a/backend/app/timeutil.py
++++ b/backend/app/timeutil.py
+@@ -1,10 +1,18 @@
+ from __future__ import annotations
+ 
+-from datetime import datetime, timezone
++from datetime import datetime, time, timedelta, timezone
++from typing import Iterable
++from zoneinfo import ZoneInfo
+ 
+ from fastapi import HTTPException
+ 
+ UTC = timezone.utc
++SHANGHAI = ZoneInfo("Asia/Shanghai")
++OPEN_AT = time(6, 0)
++CLOSE_AT = time(23, 0)
++PEAK_START = time(18, 0)
++PEAK_END = time(22, 0)
++SLOT = timedelta(minutes=30)
+ 
+ 
+ def require_aware(value: datetime, field: str) -> datetime:
+@@ -13,20 +21,43 @@ def require_aware(value: datetime, field: str) -> datetime:
+     return value.astimezone(UTC)
+ 
+ 
+-def validate_basic_window(
+-    start_at: datetime, end_at: datetime, now: datetime
+-) -> tuple[datetime, datetime]:
++def validate_window(start_at: datetime, end_at: datetime, now: datetime) -> tuple[datetime, datetime]:
+     start = require_aware(start_at, "start_at")
+     end = require_aware(end_at, "end_at")
++    if start.second != 0 or start.microsecond != 0 or end.second != 0 or end.microsecond != 0:
++        raise HTTPException(status_code=422, detail="预约时间必须落在 30 分钟刻度上")
++    if start.minute not in (0, 30) or end.minute not in (0, 30):
++        raise HTTPException(status_code=422, detail="预约时间必须落在 30 分钟刻度上")
+     if end <= start:
+         raise HTTPException(status_code=422, detail="结束时间必须晚于开始时间")
++    duration = end - start
++    if duration not in {timedelta(minutes=m) for m in (30, 60, 90, 120, 150, 180)}:
++        raise HTTPException(status_code=422, detail="单次预约时长必须为 30 至 180 分钟且为 30 分钟整数倍")
+     if start <= now.astimezone(UTC):
+         raise HTTPException(status_code=422, detail="预约开始时间必须晚于当前时间")
++    local_start = start.astimezone(SHANGHAI)
++    local_end = end.astimezone(SHANGHAI)
++    if local_start.date() != local_end.date():
++        raise HTTPException(status_code=422, detail="预约必须结束于开始当日的营业时间内")
++    if local_start.time() < OPEN_AT or local_end.time() > CLOSE_AT:
++        raise HTTPException(status_code=422, detail="预约时间必须在每日 06:00 至 23:00（北京时间）内")
+     return start, end
+ 
+ 
++def slot_starts(start_at: datetime, end_at: datetime) -> list[datetime]:
++    start = require_aware(start_at, "start_at")
++    end = require_aware(end_at, "end_at")
++    slots: list[datetime] = []
++    cursor = start
++    while cursor < end:
++        slots.append(cursor)
++        cursor += SLOT
++    return slots
++
++
+ def to_db_utc(value: datetime) -> datetime:
+-    return require_aware(value, "datetime").replace(tzinfo=None)
++    aware = require_aware(value, "datetime")
++    return aware.replace(tzinfo=None)
+ 
+ 
+ def from_db_utc(value: datetime) -> datetime:
+@@ -41,3 +72,14 @@ def iso_z(value: datetime | None) -> str | None:
+     if value.tzinfo is None:
+         value = value.replace(tzinfo=UTC)
+     return value.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
++
++
++def utc_naive_now(now: datetime) -> datetime:
++    return require_aware(now, "now").replace(tzinfo=None)
++
++
++def iter_days(start_local: datetime, end_local: datetime) -> Iterable:
++    cursor = start_local
++    while cursor.date() <= end_local.date():
++        yield cursor.date()
++        cursor += timedelta(days=1)
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 20a08e0..beb5ca1 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -1,22 +1,37 @@
+-import { useEffect, useMemo, useState } from "react";
++import { useEffect, useMemo, useRef, useState } from "react";
+ import {
+   ApiError,
+   cancelReservation,
++  cancelWaitlistEntry,
+   createReservation,
+   fetchChargers,
+   fetchMembers,
+   fetchReservations,
++  fetchWaitlist,
++  joinWaitlist,
++  previewCancellation,
++  requestQuote,
++  rescheduleReservation,
+ } from "./api";
+ import {
+   connectorLabel,
+   formatShanghai,
+   formatShanghaiTime,
+   formatYuan,
++  isoToShanghaiInput,
+   memberLabel,
+   shanghaiLocalToIso,
+   statusLabel,
+ } from "./format";
+-import type { Charger, Member, Reservation } from "./types";
++import type {
++  BookingPayload,
++  CancellationPreview,
++  Charger,
++  Member,
++  Quote,
++  Reservation,
++  WaitlistEntry,
++} from "./types";
+ 
+ function errorMessage(error: unknown): string {
+   if (error instanceof ApiError || error instanceof Error) {
+@@ -25,6 +40,13 @@ function errorMessage(error: unknown): string {
+   return "请求未能完成，请稍后重试";
+ }
+ 
++function makeIdempotencyKey(): string {
++  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
++    return crypto.randomUUID();
++  }
++  return `cn-${Date.now()}-${Math.random().toString(16).slice(2)}`;
++}
++
+ function formatRange(startAt: string, endAt: string): string {
+   const start = formatShanghai(startAt);
+   const end = formatShanghai(endAt);
+@@ -38,33 +60,58 @@ export default function App() {
+   const [members, setMembers] = useState<Member[]>([]);
+   const [chargers, setChargers] = useState<Charger[]>([]);
+   const [reservations, setReservations] = useState<Reservation[]>([]);
++  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
++  const [loading, setLoading] = useState(true);
++  const [loadError, setLoadError] = useState("");
++
+   const [memberId, setMemberId] = useState(0);
+   const [chargerId, setChargerId] = useState(0);
+   const [startLocal, setStartLocal] = useState("");
+   const [endLocal, setEndLocal] = useState("");
+-  const [message, setMessage] = useState("");
+-  const [error, setError] = useState("");
+-  const [loading, setLoading] = useState(true);
++  const [quote, setQuote] = useState<Quote | null>(null);
++  const [formError, setFormError] = useState("");
++  const [notice, setNotice] = useState("");
++  const [conflict, setConflict] = useState(false);
++  const [submitting, setSubmitting] = useState(false);
++  const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+ 
+-  async function loadLists() {
+-    const [memberRows, chargerRows, reservationRows] = await Promise.all([
+-      fetchMembers(),
+-      fetchChargers(),
+-      fetchReservations(),
+-    ]);
+-    setMembers(memberRows);
+-    setChargers(chargerRows);
+-    setReservations(reservationRows);
+-    setMemberId((current) => current || memberRows.find((row) => row.active)?.id || memberRows[0]?.id || 0);
+-    setChargerId((current) => current || chargerRows.find((row) => row.status === "available")?.id || chargerRows[0]?.id || 0);
+-  }
++  const [rescheduleTarget, setRescheduleTarget] = useState<Reservation | null>(null);
++  const [rescheduleStart, setRescheduleStart] = useState("");
++  const [rescheduleEnd, setRescheduleEnd] = useState("");
++  const [rescheduleQuote, setRescheduleQuote] = useState<Quote | null>(null);
++  const [rescheduleError, setRescheduleError] = useState("");
++  const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false);
++
++  const [cancelTarget, setCancelTarget] = useState<Reservation | null>(null);
++  const [cancelPreview, setCancelPreview] = useState<CancellationPreview | null>(null);
++  const [cancelError, setCancelError] = useState("");
++  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+ 
+   useEffect(() => {
+     let cancelled = false;
+-    loadLists()
+-      .catch((reason) => {
++    Promise.all([fetchMembers(), fetchChargers(), fetchReservations(), fetchWaitlist()])
++      .then(([memberRows, chargerRows, reservationRows, waitlistRows]) => {
++        if (cancelled) {
++          return;
++        }
++        setMembers(memberRows);
++        setChargers(chargerRows);
++        setReservations(reservationRows);
++        setWaitlist(waitlistRows);
++        const firstMember = memberRows.find((member) => member.active) || memberRows[0];
++        if (firstMember) {
++          setMemberId(firstMember.id);
++          const compatible = chargerRows.find(
++            (charger) =>
++              charger.status === "available" &&
++              charger.connector === firstMember.vehicle_connector,
++          );
++          setChargerId(compatible?.id || chargerRows[0]?.id || 0);
++        }
++      })
++      .catch((error) => {
+         if (!cancelled) {
+-          setError(errorMessage(reason));
++          setLoadError(errorMessage(error));
+         }
+       })
+       .finally(() => {
+@@ -86,38 +133,235 @@ export default function App() {
+     [chargers],
+   );
+ 
+-  async function handleCreate() {
+-    setError("");
+-    setMessage("");
++  async function refreshLists() {
++    const [reservationRows, waitlistRows] = await Promise.all([
++      fetchReservations(),
++      fetchWaitlist(),
++    ]);
++    setReservations(reservationRows);
++    setWaitlist(waitlistRows);
++  }
++
++  function clearFormFeedback() {
++    setQuote(null);
++    setConflict(false);
++    setFormError("");
++    setNotice("");
++  }
++
++  function bookingPayload(): BookingPayload | null {
++    if (!memberId || !chargerId) {
++      setFormError("请选择会员和充电桩");
++      return null;
++    }
+     const start = shanghaiLocalToIso(startLocal);
+     const end = shanghaiLocalToIso(endLocal);
+     if (!start || !end) {
+-      setError("请选择完整的开始时间和结束时间");
++      setFormError("请选择完整的开始时间和结束时间");
++      return null;
++    }
++    return {
++      charger_id: chargerId,
++      member_id: memberId,
++      start_at: start,
++      end_at: end,
++    };
++  }
++
++  function handleMemberChange(value: string) {
++    const nextMemberId = Number(value);
++    setMemberId(nextMemberId);
++    const member = memberMap.get(nextMemberId);
++    const selectedCharger = chargerMap.get(chargerId);
++    if (
++      member &&
++      (!selectedCharger ||
++        selectedCharger.connector !== member.vehicle_connector ||
++        selectedCharger.status !== "available")
++    ) {
++      const compatible = chargers.find(
++        (charger) =>
++          charger.status === "available" &&
++          charger.connector === member.vehicle_connector,
++      );
++      if (compatible) {
++        setChargerId(compatible.id);
++      }
++    }
++    clearFormFeedback();
++  }
++
++  async function handleQuote() {
++    setFormError("");
++    setNotice("");
++    const payload = bookingPayload();
++    if (!payload) {
+       return;
+     }
+     try {
+-      const created = await createReservation({
+-        charger_id: chargerId,
+-        member_id: memberId,
++      const nextQuote = await requestQuote(payload);
++      setQuote(nextQuote);
++      setConflict(false);
++    } catch (error) {
++      setQuote(null);
++      setFormError(errorMessage(error));
++    }
++  }
++
++  async function handleCreate() {
++    setFormError("");
++    setNotice("");
++    const payload = bookingPayload();
++    if (!payload) {
++      return;
++    }
++    const signature = JSON.stringify(payload);
++    if (!idempotencyRef.current || idempotencyRef.current.signature !== signature) {
++      idempotencyRef.current = { signature, key: makeIdempotencyKey() };
++    }
++    setSubmitting(true);
++    try {
++      const created = await createReservation(payload, idempotencyRef.current.key);
++      idempotencyRef.current = null;
++      setNotice(`预约成功，订单 #${created.id}`);
++      setConflict(false);
++      setQuote(null);
++      await refreshLists();
++    } catch (error) {
++      if (error instanceof ApiError && error.status === 409 && error.message.includes("已被占用")) {
++        setConflict(true);
++        setQuote(null);
++      } else {
++        setFormError(errorMessage(error));
++      }
++    } finally {
++      setSubmitting(false);
++    }
++  }
++
++  async function handleJoinWaitlist() {
++    setFormError("");
++    const payload = bookingPayload();
++    if (!payload) {
++      return;
++    }
++    setSubmitting(true);
++    try {
++      await joinWaitlist(payload);
++      setNotice("已加入候补，当前时段释放后将按顺序自动转正");
++      setConflict(false);
++      await refreshLists();
++    } catch (error) {
++      setFormError(errorMessage(error));
++    } finally {
++      setSubmitting(false);
++    }
++  }
++
++  function openReschedule(reservation: Reservation) {
++    setRescheduleTarget(reservation);
++    setRescheduleStart(isoToShanghaiInput(reservation.start_at));
++    setRescheduleEnd(isoToShanghaiInput(reservation.end_at));
++    setRescheduleQuote(null);
++    setRescheduleError("");
++    setNotice("");
++  }
++
++  async function handleRescheduleQuote() {
++    if (!rescheduleTarget) {
++      return;
++    }
++    setRescheduleError("");
++    const start = shanghaiLocalToIso(rescheduleStart);
++    const end = shanghaiLocalToIso(rescheduleEnd);
++    if (!start || !end) {
++      setRescheduleError("请选择完整的开始时间和结束时间");
++      return;
++    }
++    try {
++      const nextQuote = await requestQuote({
++        charger_id: rescheduleTarget.charger_id,
++        member_id: rescheduleTarget.member_id,
+         start_at: start,
+         end_at: end,
+       });
+-      setMessage(`预约成功，订单 #${created.id}`);
+-      await loadLists();
+-    } catch (reason) {
+-      setError(errorMessage(reason));
++      setRescheduleQuote(nextQuote);
++    } catch (error) {
++      setRescheduleQuote(null);
++      setRescheduleError(errorMessage(error));
+     }
+   }
+ 
+-  async function handleCancel(id: number) {
+-    setError("");
+-    setMessage("");
++  async function handleRescheduleConfirm() {
++    if (!rescheduleTarget) {
++      return;
++    }
++    setRescheduleError("");
++    const start = shanghaiLocalToIso(rescheduleStart);
++    const end = shanghaiLocalToIso(rescheduleEnd);
++    if (!start || !end) {
++      setRescheduleError("请选择完整的开始时间和结束时间");
++      return;
++    }
++    setRescheduleSubmitting(true);
++    try {
++      const updated = await rescheduleReservation(rescheduleTarget.id, {
++        charger_id: rescheduleTarget.charger_id,
++        member_id: rescheduleTarget.member_id,
++        start_at: start,
++        end_at: end,
++        expected_version: rescheduleTarget.version,
++      });
++      setRescheduleTarget(null);
++      setNotice(`改期成功，订单 #${updated.id} 已更新`);
++      await refreshLists();
++    } catch (error) {
++      setRescheduleError(errorMessage(error));
++    } finally {
++      setRescheduleSubmitting(false);
++    }
++  }
++
++  async function openCancel(reservation: Reservation) {
++    setCancelTarget(reservation);
++    setCancelPreview(null);
++    setCancelError("");
++    setNotice("");
+     try {
+-      await cancelReservation(id);
+-      setMessage("预约已取消");
+-      await loadLists();
+-    } catch (reason) {
+-      setError(errorMessage(reason));
++      const preview = await previewCancellation(reservation.id);
++      setCancelPreview(preview);
++    } catch (error) {
++      setCancelError(errorMessage(error));
++    }
++  }
++
++  async function handleCancelConfirm() {
++    if (!cancelTarget) {
++      return;
++    }
++    setCancelSubmitting(true);
++    setCancelError("");
++    try {
++      const cancelled = await cancelReservation(cancelTarget.id);
++      setCancelTarget(null);
++      setCancelPreview(null);
++      setNotice(`预约已取消，退款 ${formatYuan(cancelled.refund_cents)}`);
++      await refreshLists();
++    } catch (error) {
++      setCancelError(errorMessage(error));
++    } finally {
++      setCancelSubmitting(false);
++    }
++  }
++
++  async function handleCancelWaitlist(entryId: number) {
++    setFormError("");
++    try {
++      await cancelWaitlistEntry(entryId);
++      setNotice("已取消候补");
++      await refreshLists();
++    } catch (error) {
++      setFormError(errorMessage(error));
+     }
+   }
+ 
+@@ -131,40 +375,62 @@ export default function App() {
+         <div>
+           <p className="eyebrow">社区充电预约工作台</p>
+           <h1>ChargeNest 充电预约</h1>
+-          <p className="hero-copy">选择会员、充电桩与时间，完成一笔充电位预约。</p>
++          <p className="hero-copy">
++            分时计价、自动释放与候补转正都在同一张桌面上完成。
++          </p>
++        </div>
++        <div className="hero-meta">
++          <label className="member-field" htmlFor="member-select">
++            预约会员
++            <select
++              id="member-select"
++              aria-label="预约会员"
++              value={memberId}
++              onChange={(event) => handleMemberChange(event.target.value)}
++            >
++              {members.map((member) => (
++                <option key={member.id} value={member.id}>
++                  {memberLabel(member)}
++                  {member.active ? "" : "（已停用）"}
++                </option>
++              ))}
++            </select>
++          </label>
++          <span className="time-pill">北京时间 · UTC+8</span>
+         </div>
+-        <label className="member-field">
+-          预约会员
+-          <select
+-            id="member-select"
+-            aria-label="预约会员"
+-            value={memberId}
+-            onChange={(event) => setMemberId(Number(event.target.value))}
+-          >
+-            {members.map((member) => (
+-              <option key={member.id} value={member.id}>
+-                {memberLabel(member)}
+-              </option>
+-            ))}
+-          </select>
+-        </label>
+       </header>
+ 
+-      <main className="layout">
+-        <section className="panel" aria-labelledby="booking-title">
+-          <p className="eyebrow">预约录入</p>
+-          <h2 id="booking-title">新建预约</h2>
++      {loadError && (
++        <div className="banner error-banner" role="alert">
++          加载失败：{loadError}
++        </div>
++      )}
++
++      <main className="workspace">
++        <section className="panel booking-panel" aria-labelledby="booking-title">
++          <div className="panel-heading">
++            <div>
++              <p className="eyebrow">预约录入</p>
++              <h2 id="booking-title">新建预约</h2>
++            </div>
++            <span className="round-badge">30 分钟刻度</span>
++          </div>
+           <div className="form-grid">
+             <label>
+               充电桩
+               <select
+                 aria-label="充电桩"
+                 value={chargerId}
+-                onChange={(event) => setChargerId(Number(event.target.value))}
++                onChange={(event) => {
++                  setChargerId(Number(event.target.value));
++                  clearFormFeedback();
++                }}
+               >
+                 {chargers.map((charger) => (
+                   <option key={charger.id} value={charger.id}>
+-                    {charger.name} · {connectorLabel(charger.connector)} · {charger.power_kw} 千瓦
++                    {charger.name} · {connectorLabel(charger.connector)} ·{" "}
++                    {charger.power_kw} 千瓦
++                    {charger.status === "maintenance" ? "（维护中）" : ""}
+                   </option>
+                 ))}
+               </select>
+@@ -174,8 +440,12 @@ export default function App() {
+               <input
+                 aria-label="开始时间"
+                 type="datetime-local"
++                step={1800}
+                 value={startLocal}
+-                onChange={(event) => setStartLocal(event.target.value)}
++                onChange={(event) => {
++                  setStartLocal(event.target.value);
++                  clearFormFeedback();
++                }}
+               />
+             </label>
+             <label>
+@@ -183,63 +453,410 @@ export default function App() {
+               <input
+                 aria-label="结束时间"
+                 type="datetime-local"
++                step={1800}
+                 value={endLocal}
+-                onChange={(event) => setEndLocal(event.target.value)}
++                onChange={(event) => {
++                  setEndLocal(event.target.value);
++                  clearFormFeedback();
++                }}
+               />
+             </label>
+           </div>
++          <p className="form-hint">
++            单次 30 至 180 分钟，须落在 30 分钟刻度；每日 06:00 至 23:00 开放，18:00 至
++            22:00 为高峰时段。
++          </p>
+           <div className="form-actions">
+-            <button type="button" className="button primary" onClick={handleCreate}>
+-              提交预约
++            <button type="button" className="button secondary" onClick={handleQuote}>
++              计算报价
++            </button>
++            <button
++              type="button"
++              className="button primary"
++              onClick={handleCreate}
++              disabled={submitting}
++            >
++              {submitting ? "提交中…" : "提交预约"}
+             </button>
+           </div>
+-          {error && <p role="alert" className="message error">{error}</p>}
+-          {message && <p role="status" className="message success">{message}</p>}
++          {formError && (
++            <p className="inline-message error" role="alert">
++              {formError}
++            </p>
++          )}
++          {notice && (
++            <p className="inline-message success" role="status">
++              {notice}
++            </p>
++          )}
++          {conflict && (
++            <div className="conflict-box" role="alert">
++              <div>
++                <strong>该时段已被占用</strong>
++                <p>可以改约其他时间，或加入候补等待自动释放。</p>
++              </div>
++              <button
++                type="button"
++                className="button primary"
++                onClick={handleJoinWaitlist}
++                disabled={submitting}
++              >
++                加入候补
++              </button>
++            </div>
++          )}
+         </section>
+ 
+-        <section className="panel" aria-labelledby="reservations-title">
+-          <p className="eyebrow">全站视图</p>
+-          <h2 id="reservations-title">预约记录</h2>
+-          {reservations.length === 0 ? (
+-            <div className="empty-state">还没有预约。</div>
++        <section className="panel quote-panel" aria-labelledby="quote-title">
++          <div className="panel-heading">
++            <div>
++              <p className="eyebrow">费用试算</p>
++              <h2 id="quote-title">报价明细</h2>
++            </div>
++          </div>
++          {!quote ? (
++            <div className="empty-state">
++              <span className="empty-icon">¥</span>
++              <p>填写时间后点击“计算报价”，这里会列出高峰与平峰分段。</p>
++            </div>
++          ) : (
++            <>
++              <div className="quote-totals">
++                <div>
++                  <span>小计</span>
++                  <span>{formatYuan(quote.subtotal_cents)}</span>
++                </div>
++                <div>
++                  <span>会员优惠</span>
++                  <span>-{formatYuan(quote.discount_cents)}</span>
++                </div>
++                <div className="grand-total">
++                  <span>应付合计</span>
++                  <strong>{formatYuan(quote.total_cents)}</strong>
++                </div>
++              </div>
++              <ul className="segments" aria-label="分段报价">
++                {quote.segments.map((segment) => (
++                  <li key={segment.start_at}>
++                    <div>
++                      <span className="segment-time">
++                        {formatShanghaiTime(segment.start_at)}–
++                        {formatShanghaiTime(segment.end_at)}
++                      </span>
++                      <span className={segment.peak ? "tag peak" : "tag off-peak"}>
++                        {segment.peak ? "高峰" : "平峰"}
++                      </span>
++                    </div>
++                    <div className="segment-math">
++                      {segment.energy_kwh.toFixed(2)} 千瓦时 × ¥
++                      {(segment.rate_cents_per_kwh / 100).toFixed(2)}/度 =
++                      <strong>{formatYuan(segment.amount_cents)}</strong>
++                    </div>
++                  </li>
++                ))}
++              </ul>
++            </>
++          )}
++        </section>
++
++        <section className="panel waitlist-panel" aria-labelledby="waitlist-title">
++          <div className="panel-heading">
++            <div>
++              <p className="eyebrow">释放通知</p>
++              <h2 id="waitlist-title">候补队列</h2>
++            </div>
++            <span className="count-badge">{waitlist.length} 条</span>
++          </div>
++          {waitlist.length === 0 ? (
++            <div className="empty-state compact">
++              <p>暂无候补。时段被占用时可提交候补申请。</p>
++            </div>
+           ) : (
+-            <table>
+-              <thead>
+-                <tr>
+-                  <th>充电桩</th>
+-                  <th>会员</th>
+-                  <th>时间</th>
+-                  <th>状态</th>
+-                  <th>金额</th>
+-                  <th>操作</th>
+-                </tr>
+-              </thead>
+-              <tbody>
+-                {reservations.map((reservation) => (
+-                  <tr key={reservation.id}>
+-                    <td>{chargerMap.get(reservation.charger_id)?.name || `充电桩 ${reservation.charger_id}`}</td>
+-                    <td>{memberMap.get(reservation.member_id)?.name || `会员 ${reservation.member_id}`}</td>
+-                    <td>{formatRange(reservation.start_at, reservation.end_at)}</td>
+-                    <td>{statusLabel(reservation.status)}</td>
+-                    <td>{formatYuan(reservation.total_cents)}</td>
+-                    <td>
+-                      {reservation.status === "confirmed" && (
++            <ul className="waitlist">
++              {waitlist.map((entry) => {
++                const member = memberMap.get(entry.member_id);
++                const charger = chargerMap.get(entry.charger_id);
++                return (
++                  <li key={entry.id} data-testid={`waitlist-entry-${entry.id}`}>
++                    <div className="waitlist-top">
++                      <div>
++                        <strong>{member?.name || `会员 ${entry.member_id}`}</strong>
++                        <span className={`status-badge ${entry.status}`}>
++                          {statusLabel(entry.status)}
++                        </span>
++                      </div>
++                      {entry.status === "waiting" && (
++                        <span className="queue-position">第 {entry.position} 位</span>
++                      )}
++                    </div>
++                    <p>
++                      {charger?.name || `充电桩 ${entry.charger_id}`} ·{" "}
++                      {formatRange(entry.start_at, entry.end_at)}
++                    </p>
++                    <div className="waitlist-foot">
++                      {entry.status === "promoted" && entry.promoted_reservation_id && (
++                        <span>已生成预约 #{entry.promoted_reservation_id}</span>
++                      )}
++                      {entry.status === "waiting" && (
+                         <button
+                           type="button"
+-                          className="text-button"
+-                          onClick={() => handleCancel(reservation.id)}
++                          className="text-button danger"
++                          onClick={() => handleCancelWaitlist(entry.id)}
+                         >
+-                          取消预约
++                          取消候补
+                         </button>
+                       )}
+-                    </td>
++                    </div>
++                  </li>
++                );
++              })}
++            </ul>
++          )}
++        </section>
++
++        <section className="panel reservations-panel" aria-labelledby="reservations-title">
++          <div className="panel-heading">
++            <div>
++              <p className="eyebrow">全站视图</p>
++              <h2 id="reservations-title">预约记录</h2>
++            </div>
++            <span className="count-badge">{reservations.length} 条</span>
++          </div>
++          {reservations.length === 0 ? (
++            <div className="empty-state compact">
++              <p>还没有预约。填写左侧表单开始第一笔预约。</p>
++            </div>
++          ) : (
++            <div className="table-wrap">
++              <table>
++                <thead>
++                  <tr>
++                    <th>充电桩</th>
++                    <th>会员</th>
++                    <th>时间</th>
++                    <th>状态</th>
++                    <th>金额</th>
++                    <th>操作</th>
+                   </tr>
+-                ))}
+-              </tbody>
+-            </table>
++                </thead>
++                <tbody>
++                  {reservations.map((reservation) => {
++                    const member = memberMap.get(reservation.member_id);
++                    const charger = chargerMap.get(reservation.charger_id);
++                    return (
++                      <tr key={reservation.id} data-testid={`reservation-row-${reservation.id}`}>
++                        <td>
++                          <strong>{charger?.name || `充电桩 ${reservation.charger_id}`}</strong>
++                          <small>{connectorLabel(charger?.connector || "GB_DC")}</small>
++                        </td>
++                        <td>
++                          {member?.name || `会员 ${reservation.member_id}`}
++                          <small>{member ? memberLabel(member).split(" · ")[1] : ""}</small>
++                        </td>
++                        <td className="nowrap">
++                          {formatRange(reservation.start_at, reservation.end_at)}
++                        </td>
++                        <td>
++                          <span className={`status-badge ${reservation.status}`}>
++                            {statusLabel(reservation.status)}
++                          </span>
++                        </td>
++                        <td>
++                          <strong>{formatYuan(reservation.total_cents)}</strong>
++                          {reservation.status === "cancelled" && (
++                            <small>已退 {formatYuan(reservation.refund_cents)}</small>
++                          )}
++                        </td>
++                        <td>
++                          {reservation.status === "confirmed" ? (
++                            <div className="row-actions">
++                              <button
++                                type="button"
++                                className="text-button"
++                                onClick={() => openReschedule(reservation)}
++                              >
++                                改期
++                              </button>
++                              <button
++                                type="button"
++                                className="text-button danger"
++                                onClick={() => openCancel(reservation)}
++                              >
++                                取消预约
++                              </button>
++                            </div>
++                          ) : (
++                            <span className="muted">—</span>
++                          )}
++                        </td>
++                      </tr>
++                    );
++                  })}
++                </tbody>
++              </table>
++            </div>
+           )}
+         </section>
+       </main>
++
++      {rescheduleTarget && (
++        <div className="modal-backdrop">
++          <div
++            className="modal"
++            role="dialog"
++            aria-modal="true"
++            aria-label="改期预约"
++          >
++            <div className="panel-heading">
++              <div>
++                <p className="eyebrow">修改时间</p>
++                <h2>改期预约</h2>
++              </div>
++              <span className="round-badge">订单 #{rescheduleTarget.id}</span>
++            </div>
++            <p className="modal-copy">
++              {chargerMap.get(rescheduleTarget.charger_id)?.name} ·{" "}
++              {memberMap.get(rescheduleTarget.member_id)?.name}
++            </p>
++            <div className="form-grid modal-grid">
++              <label>
++                新开始时间（北京时间）
++                <input
++                  aria-label="新开始时间"
++                  type="datetime-local"
++                  step={1800}
++                  value={rescheduleStart}
++                  onChange={(event) => {
++                    setRescheduleStart(event.target.value);
++                    setRescheduleQuote(null);
++                    setRescheduleError("");
++                  }}
++                />
++              </label>
++              <label>
++                新结束时间（北京时间）
++                <input
++                  aria-label="新结束时间"
++                  type="datetime-local"
++                  step={1800}
++                  value={rescheduleEnd}
++                  onChange={(event) => {
++                    setRescheduleEnd(event.target.value);
++                    setRescheduleQuote(null);
++                    setRescheduleError("");
++                  }}
++                />
++              </label>
++            </div>
++            <div className="modal-quote">
++              <button
++                type="button"
++                className="button secondary"
++                onClick={handleRescheduleQuote}
++              >
++                计算改期报价
++              </button>
++              {rescheduleQuote && (
++                <div className="modal-quote-result">
++                  <span>新时段应付</span>
++                  <strong>{formatYuan(rescheduleQuote.total_cents)}</strong>
++                </div>
++              )}
++            </div>
++            {rescheduleError && (
++              <p className="inline-message error" role="alert">
++                {rescheduleError}
++              </p>
++            )}
++            <div className="modal-actions">
++              <button
++                type="button"
++                className="button ghost"
++                onClick={() => setRescheduleTarget(null)}
++              >
++                返回
++              </button>
++              <button
++                type="button"
++                className="button primary"
++                onClick={handleRescheduleConfirm}
++                disabled={rescheduleSubmitting || !rescheduleQuote}
++              >
++                {rescheduleSubmitting ? "提交中…" : "确认改期"}
++              </button>
++            </div>
++          </div>
++        </div>
++      )}
++
++      {cancelTarget && (
++        <div className="modal-backdrop">
++          <div
++            className="modal"
++            role="dialog"
++            aria-modal="true"
++            aria-label="取消预约"
++          >
++            <div className="panel-heading">
++              <div>
++                <p className="eyebrow">退款试算</p>
++                <h2>取消预约</h2>
++              </div>
++              <span className="round-badge">订单 #{cancelTarget.id}</span>
++            </div>
++            <p className="modal-copy">
++              {chargerMap.get(cancelTarget.charger_id)?.name} ·{" "}
++              {formatRange(cancelTarget.start_at, cancelTarget.end_at)}
++            </p>
++            {cancelError && (
++              <p className="inline-message error" role="alert">
++                {cancelError}
++              </p>
++            )}
++            {!cancelPreview && !cancelError ? (
++              <p className="modal-copy">正在计算退款金额…</p>
++            ) : cancelPreview ? (
++              <>
++                <dl className="refund-summary">
++                  <div>
++                    <dt>原应付金额</dt>
++                    <dd>{formatYuan(cancelPreview.total_cents)}</dd>
++                  </div>
++                  <div>
++                    <dt>退款金额</dt>
++                    <dd className="refund-amount">{formatYuan(cancelPreview.refund_cents)}</dd>
++                  </div>
++                  <div>
++                    <dt>手续费</dt>
++                    <dd>{formatYuan(cancelPreview.fee_cents)}</dd>
++                  </div>
++                </dl>
++                <p className="policy-note">
++                  当前适用：<strong>{statusLabel(cancelPreview.policy)}</strong>
++                  。距开始 24 小时以上全额退款，2 至 24 小时退一半，不足 2 小时不退款。
++                </p>
++              </>
++            ) : null}
++            <div className="modal-actions">
++              <button
++                type="button"
++                className="button ghost"
++                onClick={() => setCancelTarget(null)}
++              >
++                返回
++              </button>
++              <button
++                type="button"
++                className="button danger-button"
++                onClick={handleCancelConfirm}
++                disabled={cancelSubmitting || !cancelPreview}
++              >
++                {cancelSubmitting ? "取消中…" : "确认取消"}
++              </button>
++            </div>
++          </div>
++        </div>
++      )}
+     </div>
+   );
+ }
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index fc30ad8..22af982 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -1,4 +1,13 @@
+-import type { BookingPayload, Charger, Member, Reservation } from "./types";
++import type {
++  BookingPayload,
++  CancellationPreview,
++  Charger,
++  Member,
++  Quote,
++  RefundRecord,
++  Reservation,
++  WaitlistEntry,
++} from "./types";
+ 
+ export class ApiError extends Error {
+   status: number;
+@@ -41,15 +50,69 @@ export function fetchReservations(): Promise<Reservation[]> {
+   return request<Reservation[]>("/api/reservations");
+ }
+ 
+-export function createReservation(payload: BookingPayload): Promise<Reservation> {
++export function fetchWaitlist(): Promise<WaitlistEntry[]> {
++  return request<WaitlistEntry[]>("/api/waitlist");
++}
++
++export function requestQuote(payload: BookingPayload): Promise<Quote> {
++  return request<Quote>("/api/quote", {
++    method: "POST",
++    body: JSON.stringify(payload),
++  });
++}
++
++export function createReservation(
++  payload: BookingPayload,
++  idempotencyKey: string,
++): Promise<Reservation> {
+   return request<Reservation>("/api/reservations", {
+     method: "POST",
++    headers: { "Idempotency-Key": idempotencyKey },
+     body: JSON.stringify(payload),
+   });
+ }
+ 
++export function rescheduleReservation(
++  reservationId: number,
++  payload: BookingPayload & { expected_version: number },
++): Promise<Reservation> {
++  return request<Reservation>(`/api/reservations/${reservationId}`, {
++    method: "PATCH",
++    body: JSON.stringify({
++      start_at: payload.start_at,
++      end_at: payload.end_at,
++      expected_version: payload.expected_version,
++    }),
++  });
++}
++
+ export function cancelReservation(reservationId: number): Promise<Reservation> {
+   return request<Reservation>(`/api/reservations/${reservationId}/cancel`, {
+     method: "POST",
+   });
+ }
++
++export function previewCancellation(
++  reservationId: number,
++): Promise<CancellationPreview> {
++  return request<CancellationPreview>(
++    `/api/reservations/${reservationId}/cancellation-preview`,
++  );
++}
++
++export function fetchRefunds(reservationId: number): Promise<RefundRecord[]> {
++  return request<RefundRecord[]>(`/api/reservations/${reservationId}/refunds`);
++}
++
++export function joinWaitlist(payload: BookingPayload): Promise<WaitlistEntry> {
++  return request<WaitlistEntry>("/api/waitlist", {
++    method: "POST",
++    body: JSON.stringify(payload),
++  });
++}
++
++export function cancelWaitlistEntry(entryId: number): Promise<WaitlistEntry> {
++  return request<WaitlistEntry>(`/api/waitlist/${entryId}`, {
++    method: "DELETE",
++  });
++}
+diff --git a/frontend/src/format.ts b/frontend/src/format.ts
+index 88da7ac..2a99d60 100644
+--- a/frontend/src/format.ts
++++ b/frontend/src/format.ts
+@@ -14,6 +14,11 @@ export function shanghaiLocalToIso(value: string): string | null {
+   return parsed.toISOString();
+ }
+ 
++export function isoToShanghaiInput(iso: string): string {
++  const shanghai = new Date(new Date(iso).getTime() + 8 * 60 * 60 * 1000);
++  return shanghai.toISOString().slice(0, 16);
++}
++
+ export function formatShanghai(iso: string): string {
+   const shanghai = new Date(new Date(iso).getTime() + 8 * 60 * 60 * 1000);
+   return shanghai.toISOString().slice(0, 16).replace("T", " ");
+@@ -28,16 +33,24 @@ export function connectorLabel(value: string): string {
+   return value === "GB_DC" ? "国标直流" : "国标交流";
+ }
+ 
++export function tierLabel(value: string): string {
++  return value === "plus" ? "会员" : "普通";
++}
++
+ export function statusLabel(value: string): string {
+-  if (value === "confirmed") {
+-    return "已确认";
+-  }
+-  if (value === "cancelled") {
+-    return "已取消";
+-  }
+-  return value;
++  return (
++    {
++      confirmed: "已确认",
++      cancelled: "已取消",
++      waiting: "候补中",
++      promoted: "已转正",
++      full: "全额退款",
++      half: "退款 50%",
++      none: "不可退款",
++    }[value] || value
++  );
+ }
+ 
+ export function memberLabel(member: { name: string; tier: string }): string {
+-  return `${member.name} · ${member.tier === "plus" ? "会员" : "普通"}`;
++  return `${member.name} · ${tierLabel(member.tier)}`;
+ }
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index 0c5ac30..3d84a53 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -2,16 +2,37 @@
+   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+   color: #102a2a;
+   background: #edf4f1;
++  font-synthesis: none;
++  text-rendering: optimizeLegibility;
++  --ink: #102a2a;
++  --muted: #667c78;
++  --line: #d7e5df;
++  --card: #ffffff;
++  --teal: #0f766e;
++  --teal-dark: #0a5c56;
++  --mint: #d9f2e8;
++  --amber: #b45309;
++  --rose: #be123c;
+ }
+ 
+ * {
+   box-sizing: border-box;
+ }
+ 
++html {
++  min-width: 320px;
++  min-height: 100%;
++  background: #edf4f1;
++}
++
+ body {
+   margin: 0;
++  min-width: 320px;
+   min-height: 100vh;
+-  background: linear-gradient(135deg, #e6f4ef, #f8fbfa 55%, #e2f1ec);
++  background:
++    radial-gradient(circle at 10% 0%, rgba(15, 118, 110, 0.16), transparent 34rem),
++    radial-gradient(circle at 100% 10%, rgba(217, 242, 232, 0.9), transparent 30rem),
++    #edf4f1;
+ }
+ 
+ button,
+@@ -24,81 +45,141 @@ button {
+   cursor: pointer;
+ }
+ 
++button:disabled {
++  cursor: not-allowed;
++  opacity: 0.55;
++}
++
+ .app-shell {
+-  width: min(1280px, calc(100% - 48px));
++  width: min(1380px, calc(100% - 48px));
+   margin: 0 auto;
+-  padding: 30px 0 40px;
++  padding: 28px 0 44px;
+ }
+ 
+ .centered {
+   min-height: 100vh;
+   display: grid;
+   place-items: center;
+-  color: #667c78;
++  color: var(--muted);
++  font-size: 18px;
+ }
+ 
+ .hero {
+   display: flex;
+   align-items: flex-end;
+   justify-content: space-between;
+-  gap: 24px;
+-  padding: 10px 4px 24px;
++  gap: 32px;
++  padding: 12px 4px 24px;
+ }
+ 
+ .eyebrow {
+   margin: 0 0 6px;
+-  color: #0f766e;
++  color: var(--teal);
+   font-size: 12px;
+   font-weight: 700;
+-  letter-spacing: 0.12em;
++  letter-spacing: 0.14em;
++  text-transform: uppercase;
+ }
+ 
+ .hero h1 {
+   margin: 0;
+-  font-size: 40px;
++  font-size: clamp(30px, 4vw, 46px);
+   letter-spacing: -0.04em;
++  color: #0d2a27;
+ }
+ 
+ .hero-copy {
+   margin: 8px 0 0;
+-  color: #667c78;
++  color: var(--muted);
++  font-size: 15px;
+ }
+ 
+-.member-field,
+-.form-grid label {
++.hero-meta {
++  display: flex;
++  align-items: flex-end;
++  gap: 12px;
++}
++
++.member-field {
+   display: grid;
+   gap: 6px;
+-  color: #49635f;
++  color: var(--muted);
++  font-size: 13px;
++  font-weight: 600;
++}
++
++.time-pill,
++.round-badge,
++.count-badge {
++  display: inline-flex;
++  align-items: center;
++  min-height: 30px;
++  padding: 5px 11px;
++  border: 1px solid var(--line);
++  border-radius: 999px;
++  background: rgba(255, 255, 255, 0.75);
++  color: var(--teal-dark);
+   font-size: 12px;
+   font-weight: 700;
++  white-space: nowrap;
+ }
+ 
+-.layout {
++.banner {
++  margin-bottom: 18px;
++  padding: 12px 16px;
++  border-radius: 12px;
++}
++
++.error-banner {
++  background: #fff0f2;
++  border: 1px solid #fecdd3;
++  color: #9f1239;
++}
++
++.workspace {
+   display: grid;
+-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr);
++  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.85fr);
+   gap: 18px;
+   align-items: start;
+ }
+ 
+ .panel {
++  min-width: 0;
+   padding: 22px;
+-  border: 1px solid #d7e5df;
++  border: 1px solid rgba(215, 229, 223, 0.92);
+   border-radius: 20px;
+-  background: #fff;
++  background: rgba(255, 255, 255, 0.94);
+   box-shadow: 0 18px 48px rgba(16, 42, 42, 0.06);
+ }
+ 
++.panel-heading {
++  display: flex;
++  align-items: flex-start;
++  justify-content: space-between;
++  gap: 12px;
++  margin-bottom: 16px;
++}
++
+ .panel h2 {
+-  margin: 0 0 16px;
++  margin: 0;
+   font-size: 21px;
++  letter-spacing: -0.02em;
+ }
+ 
+ .form-grid {
+   display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
++  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(190px, 0.9fr));
+   gap: 12px;
+ }
+ 
++.form-grid label {
++  display: grid;
++  gap: 7px;
++  color: #49635f;
++  font-size: 12px;
++  font-weight: 700;
++}
++
+ select,
+ input[type="datetime-local"] {
+   width: 100%;
+@@ -107,81 +188,533 @@ input[type="datetime-local"] {
+   border: 1px solid #c7d8d3;
+   border-radius: 10px;
+   background: #fbfdfc;
+-  color: #102a2a;
++  color: var(--ink);
++  outline: none;
++}
++
++select:focus,
++input[type="datetime-local"]:focus {
++  border-color: var(--teal);
++  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.13);
++}
++
++.form-hint {
++  margin: 12px 0 0;
++  color: var(--muted);
++  font-size: 12px;
++  line-height: 1.7;
+ }
+ 
+ .form-actions {
+-  margin-top: 16px;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 10px;
++  margin-top: 18px;
+ }
+ 
+-.button.primary {
++.button {
+   min-height: 40px;
+   padding: 8px 18px;
+-  border: 0;
++  border: 1px solid transparent;
+   border-radius: 10px;
+-  background: #0f766e;
+-  color: #fff;
+   font-weight: 700;
++  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
++}
++
++.button:hover:not(:disabled) {
++  transform: translateY(-1px);
+ }
+ 
+-.message {
++.button.primary {
++  background: var(--teal);
++  color: #fff;
++  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.22);
++}
++
++.button.primary:hover:not(:disabled) {
++  background: var(--teal-dark);
++}
++
++.button.secondary {
++  border-color: #bdd8d1;
++  background: #f1faf7;
++  color: var(--teal-dark);
++}
++
++.button.ghost {
++  border-color: var(--line);
++  background: transparent;
++  color: var(--ink);
++}
++
++.button.danger-button {
++  background: #be123c;
++  color: #fff;
++}
++
++.inline-message {
+   margin: 12px 0 0;
+   padding: 10px 12px;
+   border-radius: 10px;
+   font-size: 13px;
++  line-height: 1.6;
+ }
+ 
+-.message.error {
++.inline-message.error {
+   background: #fff1f2;
+   color: #9f1239;
+ }
+ 
+-.message.success {
++.inline-message.success {
+   background: #e9f9f0;
+   color: #166534;
+ }
+ 
++.conflict-box {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  margin-top: 14px;
++  padding: 14px;
++  border: 1px solid #fcd9a7;
++  border-radius: 12px;
++  background: #fffaf0;
++  color: #7c4608;
++}
++
++.conflict-box p {
++  margin: 4px 0 0;
++  font-size: 12px;
++}
++
++.conflict-box strong {
++  font-size: 15px;
++}
++
+ .empty-state {
+-  min-height: 120px;
+   display: grid;
+   place-items: center;
++  min-height: 190px;
++  padding: 22px;
+   border: 1px dashed #cfe0db;
+   border-radius: 14px;
+-  color: #667c78;
++  color: var(--muted);
++  text-align: center;
++  line-height: 1.7;
+   font-size: 13px;
+ }
+ 
++.empty-state.compact {
++  min-height: 130px;
++}
++
++.empty-icon {
++  display: grid;
++  place-items: center;
++  width: 54px;
++  height: 54px;
++  border-radius: 50%;
++  background: var(--mint);
++  color: var(--teal-dark);
++  font-size: 24px;
++  font-weight: 800;
++}
++
++.quote-totals {
++  display: grid;
++  gap: 9px;
++  margin-bottom: 15px;
++}
++
++.quote-totals > div {
++  display: flex;
++  justify-content: space-between;
++  gap: 16px;
++  color: #49635f;
++  font-size: 13px;
++}
++
++.quote-totals .grand-total {
++  margin-top: 3px;
++  padding-top: 12px;
++  border-top: 1px dashed #cfe0db;
++  color: var(--ink);
++  font-size: 14px;
++}
++
++.grand-total strong {
++  font-size: 24px;
++  letter-spacing: -0.03em;
++  color: var(--teal-dark);
++}
++
++.segments {
++  display: grid;
++  gap: 8px;
++  max-height: 350px;
++  margin: 0;
++  padding: 0;
++  overflow: auto;
++  list-style: none;
++}
++
++.segments li {
++  padding: 10px 11px;
++  border: 1px solid #e3eeea;
++  border-radius: 10px;
++  background: #fbfefd;
++}
++
++.segments li > div:first-child {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  margin-bottom: 4px;
++}
++
++.segment-time {
++  font-weight: 700;
++  font-size: 13px;
++}
++
++.tag {
++  display: inline-flex;
++  padding: 2px 7px;
++  border-radius: 999px;
++  font-size: 11px;
++  font-weight: 700;
++}
++
++.tag.peak {
++  background: #fff1db;
++  color: #9a4b07;
++}
++
++.tag.off-peak {
++  background: #e7f7f0;
++  color: #0f6b56;
++}
++
++.segment-math {
++  display: flex;
++  align-items: baseline;
++  gap: 4px;
++  color: var(--muted);
++  font-size: 11px;
++}
++
++.segment-math strong {
++  margin-left: auto;
++  color: var(--ink);
++  font-size: 12px;
++}
++
++.waitlist,
++.waitlist li {
++  list-style: none;
++}
++
++.waitlist {
++  display: grid;
++  gap: 10px;
++  max-height: 310px;
++  margin: 0;
++  padding: 0;
++  overflow: auto;
++}
++
++.waitlist li {
++  padding: 12px;
++  border: 1px solid #e3eeea;
++  border-radius: 12px;
++  background: #fbfefd;
++}
++
++.waitlist-top,
++.waitlist-foot {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 10px;
++}
++
++.waitlist-top strong {
++  margin-right: 8px;
++}
++
++.waitlist p {
++  margin: 8px 0;
++  color: var(--muted);
++  font-size: 12px;
++  line-height: 1.5;
++}
++
++.queue-position {
++  color: var(--teal-dark);
++  font-size: 12px;
++  font-weight: 800;
++  white-space: nowrap;
++}
++
++.waitlist-foot {
++  min-height: 22px;
++  color: var(--muted);
++  font-size: 12px;
++}
++
++.status-badge {
++  display: inline-flex;
++  align-items: center;
++  padding: 3px 8px;
++  border-radius: 999px;
++  font-size: 11px;
++  font-weight: 800;
++  white-space: nowrap;
++}
++
++.status-badge.confirmed,
++.status-badge.promoted,
++.status-badge.full {
++  background: #e3f6ee;
++  color: #0f6b56;
++}
++
++.status-badge.cancelled,
++.status-badge.none {
++  background: #f1f3f3;
++  color: #687a77;
++}
++
++.status-badge.waiting,
++.status-badge.half {
++  background: #fff1db;
++  color: #9a4b07;
++}
++
++.reservations-panel {
++  grid-column: 1 / -1;
++}
++
++.table-wrap {
++  overflow-x: auto;
++}
++
+ table {
+   width: 100%;
+   border-collapse: collapse;
+-  font-size: 12px;
++  font-size: 13px;
++}
++
++th {
++  padding: 10px 12px;
++  border-bottom: 1px solid var(--line);
++  color: var(--muted);
++  font-size: 11px;
++  letter-spacing: 0.04em;
++  text-align: left;
++  white-space: nowrap;
+ }
+ 
+-th,
+ td {
+-  padding: 10px 8px;
++  padding: 13px 12px;
+   border-bottom: 1px solid #edf3f1;
+-  text-align: left;
+   vertical-align: middle;
+ }
+ 
+-th {
+-  color: #667c78;
++tbody tr:last-child td {
++  border-bottom: 0;
++}
++
++td strong {
++  display: block;
++}
++
++td small {
++  display: block;
++  margin-top: 3px;
++  color: var(--muted);
+   font-size: 11px;
++}
++
++.nowrap {
+   white-space: nowrap;
+ }
+ 
++.muted {
++  color: var(--muted);
++  font-size: 12px;
++}
++
++.row-actions {
++  display: flex;
++  gap: 12px;
++}
++
+ .text-button {
+   padding: 0;
+   border: 0;
+   background: transparent;
+-  color: #0a5c56;
++  color: var(--teal-dark);
++  font-size: 12px;
++  font-weight: 700;
++}
++
++.text-button:hover {
++  text-decoration: underline;
++}
++
++.text-button.danger {
++  color: #b4233b;
++}
++
++.modal-backdrop {
++  position: fixed;
++  z-index: 50;
++  inset: 0;
++  display: grid;
++  place-items: center;
++  padding: 22px;
++  background: rgba(8, 25, 24, 0.48);
++  backdrop-filter: blur(4px);
++}
++
++.modal {
++  width: min(580px, 100%);
++  max-height: calc(100vh - 44px);
++  padding: 24px;
++  overflow: auto;
++  border-radius: 20px;
++  background: #fff;
++  box-shadow: 0 30px 90px rgba(4, 24, 22, 0.36);
++}
++
++.modal-copy {
++  margin: 0 0 14px;
++  color: var(--muted);
++  font-size: 13px;
++  line-height: 1.7;
++}
++
++.modal-grid {
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++}
++
++.modal-quote {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  margin-top: 16px;
++}
++
++.modal-quote-result {
++  display: flex;
++  align-items: baseline;
++  gap: 8px;
++  color: var(--muted);
+   font-size: 12px;
++}
++
++.modal-quote-result strong {
++  color: var(--teal-dark);
++  font-size: 22px;
++}
++
++.modal-actions {
++  display: flex;
++  justify-content: flex-end;
++  gap: 10px;
++  margin-top: 20px;
++}
++
++.refund-summary {
++  display: grid;
++  gap: 2px;
++  margin: 14px 0;
++  padding: 4px 14px;
++  border: 1px solid #e3eeea;
++  border-radius: 14px;
++  background: #fbfefd;
++}
++
++.refund-summary > div {
++  display: flex;
++  align-items: baseline;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 9px 0;
++  border-bottom: 1px dashed #dcebe6;
++}
++
++.refund-summary > div:last-child {
++  border-bottom: 0;
++}
++
++.refund-summary dt {
++  color: var(--muted);
++  font-size: 12px;
++}
++
++.refund-summary dd {
++  margin: 0;
+   font-weight: 700;
+ }
+ 
+-@media (max-width: 900px) {
+-  .layout {
++.refund-amount {
++  color: var(--teal-dark);
++  font-size: 22px;
++}
++
++.policy-note {
++  margin: 0;
++  padding: 10px 12px;
++  border-radius: 10px;
++  background: #fff8ea;
++  color: #7c4608;
++  font-size: 12px;
++  line-height: 1.65;
++}
++
++@media (max-width: 1020px) {
++  .workspace {
+     grid-template-columns: minmax(0, 1fr);
+   }
++
++  .form-grid {
++    grid-template-columns: repeat(2, minmax(0, 1fr));
++  }
++
++  .reservations-panel {
++    grid-column: auto;
++  }
++}
++
++@media (max-width: 680px) {
++  .app-shell {
++    width: min(100% - 24px, 1380px);
++    padding-top: 18px;
++  }
++
++  .hero {
++    align-items: flex-start;
++    flex-direction: column;
++    gap: 16px;
++  }
++
++  .hero-meta {
++    align-items: flex-start;
++    flex-direction: column;
++  }
++
++  .form-grid,
++  .modal-grid {
++    grid-template-columns: minmax(0, 1fr);
++  }
++
++  .conflict-box,
++  .modal-quote {
++    align-items: flex-start;
++    flex-direction: column;
++  }
+ }
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index aa14157..0dbb727 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -23,11 +23,62 @@ export type Reservation = {
+   start_at: string;
+   end_at: string;
+   status: "confirmed" | "cancelled";
++  subtotal_cents: number;
++  discount_cents: number;
+   total_cents: number;
++  refund_cents: number;
++  refund_policy: "full" | "half" | "none" | null;
++  version: number;
+   created_at: string;
+   cancelled_at: string | null;
+ };
+ 
++export type WaitlistEntry = {
++  id: number;
++  charger_id: number;
++  member_id: number;
++  start_at: string;
++  end_at: string;
++  status: "waiting" | "promoted" | "cancelled";
++  position: number | null;
++  created_at: string;
++  promoted_reservation_id: number | null;
++};
++
++export type QuoteSegment = {
++  start_at: string;
++  end_at: string;
++  peak: boolean;
++  rate_cents_per_kwh: number;
++  energy_kwh: number;
++  amount_cents: number;
++};
++
++export type Quote = {
++  subtotal_cents: number;
++  discount_cents: number;
++  total_cents: number;
++  currency: "CNY";
++  segments: QuoteSegment[];
++};
++
++export type CancellationPreview = {
++  reservation_id: number;
++  total_cents: number;
++  refund_cents: number;
++  fee_cents: number;
++  policy: "full" | "half" | "none";
++};
++
++export type RefundRecord = {
++  id: number;
++  reservation_id: number;
++  amount_cents: number;
++  fee_cents: number;
++  policy: "full" | "half" | "none";
++  created_at: string;
++};
++
+ export type BookingPayload = {
+   charger_id: number;
+   member_id: number;

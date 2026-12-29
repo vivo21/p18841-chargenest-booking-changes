@@ -1,0 +1,70 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                                        [100%]
+================================== FAILURES ===================================
+<worktree>\verifier\backend_tests\test_r1_booking.py:12: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r1_booking.py:55: AssertionError: 09:30-10:30: 201 {"id":3,"charger_id":1,"member_id":6,"start_at":"2027-01-05T01:30:00Z","end_at":"2027-01-05T02:30:00Z","status":"confirmed","total_cents":5280,"created_at":"2027-01-05T00:00:00Z","cancelled_at":null}
+<worktree>\verifier\backend_tests\test_r1_booking.py:111: AssertionError: 2027-01-06T08:15:00+08:00-2027-01-06T09:15:00+08:00: 201 {"id":5,"charger_id":1,"member_id":1,"start_at":"2027-01-06T00:15:00Z","end_at":"2027-01-06T01:15:00Z","status":"confirmed","total_cents":5280,"created_at":"2027-01-05T00:00:00Z","cancelled_at":null}
+<worktree>\verifier\backend_tests\test_r1_booking.py:116: AssertionError: assert 201 == 409
+<worktree>\verifier\backend_tests\test_r1_booking.py:128: assert 5280 == 4277
+<worktree>\verifier\backend_tests\test_r1_booking.py:160: AssertionError: {"detail":"Method Not Allowed"}
+<worktree>\verifier\backend_tests\test_r1_booking.py:198: KeyError: 'version'
+<worktree>\verifier\backend_tests\test_r1_booking.py:221: AssertionError: 2027-01-06T08:15:00+08:00-2027-01-06T09:15:00+08:00: 405 {"detail":"Method Not Allowed"}
+<worktree>\verifier\backend_tests\test_r1_booking.py:247: AssertionError: {"id":2,"charger_id":1,"member_id":1,"start_at":"2027-01-05T01:00:00Z","end_at":"2027-01-05T02:00:00Z","status":"confirmed","total_cents":5280,"created_at":"2027-01-05T00:00:00Z","cancelled_at":null}
+<worktree>\verifier\backend_tests\test_r1_booking.py:327: AssertionError: [405, 405, 405]
+<worktree>\verifier\backend_tests\test_r1_booking.py:353: AssertionError: [201, 201, 201, 201, 201, 201, ...]
+<worktree>\verifier\backend_tests\test_r1_booking.py:377: AssertionError: [201, 201, 201, 201, 201, 201, ...]
+<worktree>\verifier\backend_tests\test_r1_booking.py:389: assert 336 == 302
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:14: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:70: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:106: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:151: assert 5280 == 4277
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:185: assert 5280 == 4277
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:207: assert 404 == 200
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:217: assert 404 == 200
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:240: KeyError: 'refund_cents'
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:254: assert 336 == 302
+<worktree>\verifier\backend_tests\test_r2_pricing_cancel.py:274: assert 404 == 200
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:10: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:32: AssertionError: assert 404 == 409
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:66: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:95: assert (404 == 201)
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:130: assert (404 == 201)
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:161: assert (404 == 201)
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:186: AssertionError: {"detail":"Not Found"}
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:210: assert 336 == 302
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:232: assert (201 == 201 and 404 == 201)
+<worktree>\verifier\backend_tests\test_r3_waitlist.py:262: assert (201 == 201 and 404 == 201)
+=========================== short test summary info ===========================
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_valid_booking_quote_create_and_price
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_adjacent_allowed_and_all_overlap_shapes_rejected
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_time_validation_opening_boundaries_and_past
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_connector_maintenance_inactive_and_unknown
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_reschedule_success_changes_price_version_and_releases_old_slots
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_reschedule_conflict_and_stale_version_leave_record_unchanged
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_reschedule_rejects_cancelled_reservation
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_reschedule_validates_new_window_and_charger_status
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_idempotent_replay_and_same_key_different_payload
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_concurrent_reschedule_same_version_only_one_wins
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_concurrent_overlap_has_exactly_one_winner
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_concurrent_same_idempotency_key_creates_one_reservation
+FAILED verifier/backend_tests/test_r1_booking.py::test_r1_tariff_update_preserves_snapshot_and_new_booking_uses_new_tariff
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_peak_split_crossing_22_00_and_17_30_boundary
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_quote_ignores_occupancy_but_rejects_invalid_context
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_member_discount_and_half_up_rounding
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_cancel_full_refund_at_exactly_24_hours
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_cancel_half_at_exactly_2_hours_and_half_up_refund
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_cancel_half_just_before_24_hours
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_cancel_none_under_2_hours_still_writes_one_zero_refund
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_cancel_is_idempotent_and_preview_after_cancel_is_stable
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_cancellation_uses_frozen_total_after_tariff_change
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_refunds_empty_for_confirmed_and_unknown_ids_404
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_waitlist_requires_conflict_and_duplicate_returns_existing
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_waitlist_validation_and_unknown_ids
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_fifo_positions_filtering_and_cancel_entry
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_cancelled_waiting_entry_is_not_promoted
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_cancel_promotes_first_waiting_entry
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_promotion_skips_entry_that_still_overlaps_remaining_booking
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_reschedule_releases_old_window_and_promotes
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_promotion_uses_tariff_current_at_promotion_time
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_concurrent_cancel_does_not_promote_twice
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_promoted_entry_cannot_be_cancelled_and_waiting_cancel_is_idempotent
+33 failed in 33.77s

@@ -63,7 +63,7 @@ node verifier\e2e\e2e.mjs
 ```
 
 - 后端 verifier：33 个黑盒用例，每个用例独立进程、独立临时 SQLite，时钟固定。
-- 前端组件 verifier：11 个用例，mock HTTP 层，按可访问角色与中文界面断言。
+- 前端组件 verifier：12 个用例，mock HTTP 层，按可访问角色与中文界面断言。
 - 浏览器 E2E：10 张 1440×900 截图，截图前有 DOM 断言；manifest 记录每张图的 caption、断言、滚动位置与 SHA-256。
 - 可见回归测试：后端 4 个、前端 2 个，在 v1 基线与参考解上均通过。
 

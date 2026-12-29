@@ -1,0 +1,9 @@
+.............F...................                                        [100%]
+================================== FAILURES ===================================
+____________ test_r2_peak_split_crossing_22_00_and_17_30_boundary _____________
+verifier\backend_tests\test_r2_pricing_cancel.py:16: in test_r2_peak_split_crossing_22_00_and_17_30_boundary
+    assert data["subtotal_cents"] == 12204
+E   assert 14904 == 12204
+=========================== short test summary info ===========================
+FAILED verifier/backend_tests/test_r2_pricing_cancel.py::test_r2_peak_split_crossing_22_00_and_17_30_boundary
+1 failed, 32 passed in 34.92s

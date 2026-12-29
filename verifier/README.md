@@ -28,7 +28,7 @@ cd ..
 .venv\Scripts\python.exe verifier\run_frontend.py
 ```
 
-11 个用例。脚本会把 `verifier/frontend_tests` 临时复制到 `frontend/src/__verifier__`，用 Vitest + jsdom + Testing Library 运行，结束后删除临时目录。
+12 个用例。脚本会把 `verifier/frontend_tests` 临时复制到 `frontend/src/__verifier__`，用 Vitest + jsdom + Testing Library 运行，结束后删除临时目录。
 
 ## 运行真实浏览器 E2E 与截图
 
@@ -40,6 +40,6 @@ node verifier\e2e\e2e.mjs
 
 ## 预期基线账
 
-- v1 初始 workspace：后端 verifier 0/33 通过；前端组件 verifier 0/11；可见回归测试后端 4/4、前端 2/2。
-- `solution-ref` 与 `alt-ref`：后端 33/33、前端 11/11。
+- v1 初始 workspace：后端 verifier 0/33 通过；前端组件 verifier 0/12；可见回归测试后端 4/4、前端 2/2。
+- `solution-ref` 与 `alt-ref`：后端 33/33、前端 12/12。
 - 规避分支：至少一条核心用例失败，详见仓库根 `EVIDENCE.md`。

@@ -1,0 +1,11 @@
+............................F....                                        [100%]
+================================== FAILURES ===================================
+_____ test_r3_promotion_skips_entry_that_still_overlaps_remaining_booking _____
+verifier\backend_tests\test_r3_waitlist.py:163: in test_r3_promotion_skips_entry_that_still_overlaps_remaining_booking
+    assert cancelled.status_code == 200, cancelled.text
+E   AssertionError: {"detail":"取消失败，请重试"}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+=========================== short test summary info ===========================
+FAILED verifier/backend_tests/test_r3_waitlist.py::test_r3_promotion_skips_entry_that_still_overlaps_remaining_booking
+1 failed, 32 passed in 34.66s
